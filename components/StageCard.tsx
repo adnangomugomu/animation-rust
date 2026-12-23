@@ -70,6 +70,8 @@ export default function StageCard({
             <PromptForm
               slug={slug}
               stage={stage.stage}
+              stageTitle={definition.title}
+              engine={definition.engine}
               initialPrompt={stage.prompt}
               placeholder={definition.promptHint}
             />

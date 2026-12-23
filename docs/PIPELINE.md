@@ -178,7 +178,9 @@ Status yang dipakai:
   - Stepper 6 tahap dengan status badge.
   - Editor prompt per tahap (textarea + tombol "Tandai siap dieksekusi" /
     "Simpan prompt"). Menyimpan prompt pada tahap yang sudah `done` menandai
-    tahap itu dan turunannya `stale`.
+    tahap itu dan turunannya `stale`. Setelah klik "Tandai siap dieksekusi",
+    muncul modal berisi prompt siap salin untuk OpenCode (tombol "Salin
+    prompt" + "Tutup").
   - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
     model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
     daftar artefak dengan link unduh.

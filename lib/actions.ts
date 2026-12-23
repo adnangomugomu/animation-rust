@@ -271,22 +271,33 @@ function invalidateDependents(projectId: number, stage: StageSlug) {
   }
 }
 
-export async function queueStageAction(formData: FormData): Promise<void> {
+export type QueueStageResult =
+  | { ok: true; slug: string; stage: StageSlug; prompt: string }
+  | { ok: false; error: string };
+
+export async function queueStageAction(
+  formData: FormData,
+): Promise<QueueStageResult> {
   const slug = String(formData.get("slug") ?? "");
   const stage = String(formData.get("stage") ?? "");
   const prompt = String(formData.get("prompt") ?? "").trim();
 
-  if (!isStageSlug(stage) || stage === "reference" || !prompt) return;
+  if (!isStageSlug(stage) || stage === "reference") {
+    return { ok: false, error: "Tahap ini tidak bisa ditandai siap dieksekusi." };
+  }
+  if (!prompt) {
+    return { ok: false, error: "Prompt tahap wajib diisi." };
+  }
   const db = getDb();
   const project = db
     .prepare("SELECT id FROM projects WHERE slug = ?")
     .get(slug) as { id: number } | undefined;
-  if (!project) return;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
 
   const orderRow = db
     .prepare("SELECT order_index FROM stages WHERE project_id = ? AND stage = ?")
     .get(project.id, stage) as { order_index: number } | undefined;
-  if (!orderRow) return;
+  if (!orderRow) return { ok: false, error: "Tahap tidak ditemukan." };
 
   const prereqNotDone = db
     .prepare(
@@ -317,4 +328,5 @@ export async function queueStageAction(formData: FormData): Promise<void> {
   });
   update();
   revalidateProject(slug);
+  return { ok: true, slug, stage, prompt };
 }
