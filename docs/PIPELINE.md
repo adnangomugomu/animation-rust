@@ -204,14 +204,17 @@ Status yang dipakai:
   - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
     model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
     daftar artefak dengan link unduh.
-  - Tahap **Animasi**: daftar skenario animasi (judul, durasi detik, prompt
-    gerakan) dengan tombol Tambah animasi, menu tiga titik (Edit animasi /
-    Kerjakan ulang), switch siap eksekusi per animasi, tombol salin prompt
-    OpenCode, catatan, dan galeri hasil per animasi.
+  - Tahap **Animasi**: header tahap tampil di kartu sendiri; kartu skenario
+    animasi diletakkan di luar kartu tahap agar berdiri sendiri (tidak
+    bersarang). Tiap kartu: ikon status, judul, durasi detik, prompt gerakan,
+    tombol Tambah animasi di atas daftar, menu tiga titik (Edit animasi /
+    Kerjakan ulang), switch siap eksekusi, tombol salin prompt OpenCode,
+    catatan, dan galeri hasil per animasi.
   - Kartu animasi (tahap Animasi & Render) menampilkan ikon status di kiri
     judul: centang hijau = selesai, lingkaran kosong = belum selesai (ID internal
     animasi tidak ditampilkan ke pengguna).
-  - Tahap **Render**: daftar "Render per animasi" dengan prompt tahap (setting
+  - Tahap **Render**: kartu "Render per animasi" juga tampil di luar kartu
+    tahap (berdiri sendiri). Daftar memuat prompt tahap (setting
     render) menempel di tiap kartu animasi (bisa diedit dari menu tiga titik;
     berlaku global untuk tahap render), switch siap render per animasi
     (terkunci sampai animasinya selesai), catatan render, dan video/preview per

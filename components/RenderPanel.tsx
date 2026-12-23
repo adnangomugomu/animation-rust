@@ -458,13 +458,15 @@ export default function RenderPanel({
   return (
     <div className="space-y-4">
       {animations.length === 0 ? (
-        <RenderPromptBox
-          slug={slug}
-          idSuffix="umum"
-          initialPrompt={renderPrompt}
-          placeholder={placeholder}
-          onSaved={(value) => setRenderPrompt(value)}
-        />
+        <div className="rounded-2xl border border-line bg-surface p-6">
+          <RenderPromptBox
+            slug={slug}
+            idSuffix="umum"
+            initialPrompt={renderPrompt}
+            placeholder={placeholder}
+            onSaved={(value) => setRenderPrompt(value)}
+          />
+        </div>
       ) : null}
 
       <div
