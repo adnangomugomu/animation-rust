@@ -222,13 +222,13 @@ export default function ReferenceUploader({
                 <div
                   role="menu"
                   aria-label="Opsi referensi"
-                  className="absolute right-0 top-11 min-w-48 rounded-xl border border-line bg-surface p-1 shadow-lg"
+                  className="absolute right-0 top-11 w-max min-w-48 rounded-xl border border-line bg-surface p-1.5 shadow-lg"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     onClick={openFilePicker}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
+                    className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
                   >
                     <svg
                       viewBox="0 0 24 24"
