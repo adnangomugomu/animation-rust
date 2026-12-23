@@ -6,5 +6,5 @@
 - Pipeline: reference -> modeling -> texture -> rigging -> animation -> render; output di public/projects/<slug>/, prompt & status di SQLite via scripts/pipeline.mjs.
 - QA wajib Playwright MCP viewport 1920x1080; screenshot di artifacts/qa/ sebelum klaim selesai.
 - Dilarang: letter-spacing/tracking-*, font italic, teks AI slop (filler, emoji berlebih, copy marketing, komentar/placeholder tak perlu).
-- Git: add file eksplisit per perubahan (jangan git add -A/.), commit hanya setelah build/test/QA lolos, pesan Conventional Commit, jangan commit data/app.db* atau rahasia.
+- Git: add file eksplisit per perubahan (jangan git add -A/.), commit hanya setelah build/test/QA lolos, pesan commit wajib Bahasa Indonesia 1 baris (fitur/perbaikan/refaktor/dokumentasi), jangan commit data/app.db* atau rahasia.
 - Semua perubahan skema lewat migrasi; jangan hapus data pengguna tanpa backup.

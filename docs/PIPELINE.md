@@ -379,8 +379,9 @@ Playwright sebagai dependency aplikasi kecuali diperlukan.
   `artifacts/qa/`, file `.env`, atau rahasia; cek `git status` dan `git diff
   --staged` sebelum commit.
 - Commit hanya setelah `npm run build`/test/QA terkait lolos.
-- Format pesan: Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`,
-  `chore:`), ringkas dalam bahasa Inggris, jelaskan "apa" dan "kenapa".
+- Format pesan: **wajib Bahasa Indonesia, satu baris**, awali dengan
+  `fitur:`, `perbaikan:`, `refaktor:`, atau `dokumentasi:`, jelaskan "apa" dan
+  "kenapa" secara ringkas.
 - Jangan rewrite/push paksa riwayat yang sudah ada tanpa izin pengguna.
 
 ## 9. Urutan Pengerjaan (Roadmap Implementasi)
