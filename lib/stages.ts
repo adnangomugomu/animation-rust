@@ -92,7 +92,7 @@ export const STAGES: StageDefinition[] = [
     folder: "06-render",
     summary: "Kamera, lampu, frame, dan video final.",
     promptHint:
-      "Contoh: kamera tiga perempat, lensa 50 mm, studio tiga titik, latar abu terang, render 1280x720, 24 fps, video 2 detik.",
+      "Contoh: kamera tiga perempat, lensa 50 mm, studio tiga titik, latar abu terang, pencahayaan lembut, 24 fps. Ukuran video dipilih lewat preset Landscape/Portrait/Persegi (360p sampai 1080p) di kartu render.",
   },
 ];
 

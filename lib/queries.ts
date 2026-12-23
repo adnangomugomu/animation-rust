@@ -48,6 +48,9 @@ export type AnimationRow = {
   render_notes: string;
   render_started_at: string | null;
   render_completed_at: string | null;
+  render_preset: string;
+  render_width: number;
+  render_height: number;
   created_at: string;
   updated_at: string;
 };

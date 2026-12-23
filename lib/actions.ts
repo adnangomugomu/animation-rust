@@ -12,6 +12,12 @@ import {
   projectDirForSlug,
 } from "./project-fs";
 import { STAGES, isStageSlug, slugify, type StageSlug } from "./stages";
+import {
+  DEFAULT_RENDER_PRESET_ID,
+  formatRenderPreset,
+  getRenderPreset,
+  resolveRenderPresetInput,
+} from "./render-presets";
 
 export type FormState = { error?: string };
 export type UploadReferenceState = { error?: string; success?: string };
@@ -630,13 +636,24 @@ export async function addAnimationAction(
         "SELECT COALESCE(MAX(order_index), 0) + 1 AS next_order FROM animations WHERE project_id = ?",
       )
       .get(project.id) as { next_order: number };
+    const preset = getRenderPreset(DEFAULT_RENDER_PRESET_ID);
     const info = db
       .prepare(
         `INSERT INTO animations
-         (project_id, title, prompt, duration_seconds, order_index, status, render_status)
-         VALUES (?, ?, ?, ?, ?, 'idle', 'idle')`,
+         (project_id, title, prompt, duration_seconds, order_index, status, render_status,
+          render_preset, render_width, render_height)
+         VALUES (?, ?, ?, ?, ?, 'idle', 'idle', ?, ?, ?)`,
       )
-      .run(project.id, title, prompt, duration, next.next_order);
+      .run(
+        project.id,
+        title,
+        prompt,
+        duration,
+        next.next_order,
+        preset.id,
+        preset.width,
+        preset.height,
+      );
     const animationId = Number(info.lastInsertRowid);
     logEvent(
       project.id,
@@ -729,6 +746,85 @@ export async function updateAnimationAction(
       invalidated
         ? `Animasi #${animationId} diubah setelah selesai. Animasi dan render ditandai perlu diulang.`
         : `Animasi #${animationId} diperbarui.`,
+    );
+    syncAnimationStages(db, project.id);
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}
+
+export async function setRenderPresetAction(
+  formData: FormData,
+): Promise<AnimationActionResult> {
+  const slug = String(formData.get("slug") ?? "");
+  const animationId = Number(formData.get("animation_id"));
+  const presetInput = String(formData.get("preset") ?? "");
+
+  if (!Number.isInteger(animationId) || animationId <= 0) {
+    return { ok: false, error: "Animasi tidak valid." };
+  }
+  const preset = resolveRenderPresetInput(presetInput);
+  if (!preset) {
+    return { ok: false, error: "Preset ukuran video tidak dikenal." };
+  }
+
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const existing = db
+    .prepare("SELECT * FROM animations WHERE id = ? AND project_id = ?")
+    .get(animationId, project.id) as
+    | {
+        id: number;
+        render_status: string;
+        render_preset: string;
+        render_width: number;
+        render_height: number;
+      }
+    | undefined;
+  if (!existing) return { ok: false, error: "Animasi tidak ditemukan." };
+
+  if (
+    existing.render_preset === preset.id &&
+    Number(existing.render_width) === preset.width &&
+    Number(existing.render_height) === preset.height
+  ) {
+    return { ok: true };
+  }
+  if (existing.render_status === "running") {
+    return {
+      ok: false,
+      error:
+        "Render sedang berjalan. Tunggu selesai atau tandai gagal sebelum mengganti ukuran.",
+    };
+  }
+
+  const invalidated = ["done", "queued"].includes(existing.render_status);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE animations
+       SET render_preset = ?, render_width = ?, render_height = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(preset.id, preset.width, preset.height, animationId);
+    if (invalidated) {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(animationId);
+      clearAnimationOutputs(project.id, slug, animationId, "render");
+    }
+    logEvent(
+      project.id,
+      "render",
+      invalidated ? "warn" : "info",
+      invalidated
+        ? `Ukuran video animasi #${animationId} diubah ke ${preset.width}×${preset.height} (${formatRenderPreset(preset)}). Render ditandai perlu diulang.`
+        : `Ukuran video animasi #${animationId} diatur ke ${preset.width}×${preset.height} (${formatRenderPreset(preset)}).`,
     );
     syncAnimationStages(db, project.id);
   })();

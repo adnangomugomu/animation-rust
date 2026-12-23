@@ -1,0 +1,132 @@
+{
+  "default": "landscape-1080p",
+  "groups": [
+    {
+      "orientation": "landscape",
+      "title": "Landscape",
+      "ratio": "16:9"
+    },
+    {
+      "orientation": "portrait",
+      "title": "Portrait",
+      "ratio": "9:16"
+    },
+    {
+      "orientation": "square",
+      "title": "Persegi",
+      "ratio": "1:1"
+    }
+  ],
+  "presets": [
+    {
+      "id": "landscape-360p",
+      "orientation": "landscape",
+      "aspect": "16:9",
+      "label": "360p",
+      "width": 640,
+      "height": 360,
+      "tier": "Ringan",
+      "note": "Paling cepat; cocok PC lama atau grafis terintegrasi."
+    },
+    {
+      "id": "landscape-480p",
+      "orientation": "landscape",
+      "aspect": "16:9",
+      "label": "480p",
+      "width": 854,
+      "height": 480,
+      "tier": "Ringan",
+      "note": "Kualitas DVD; hemat waktu render."
+    },
+    {
+      "id": "landscape-720p",
+      "orientation": "landscape",
+      "aspect": "16:9",
+      "label": "720p",
+      "width": 1280,
+      "height": 720,
+      "tier": "Sedang",
+      "note": "HD; seimbang untuk GPU entri dan laptop modern."
+    },
+    {
+      "id": "landscape-1080p",
+      "orientation": "landscape",
+      "aspect": "16:9",
+      "label": "1080p",
+      "width": 1920,
+      "height": 1080,
+      "tier": "Berat",
+      "note": "Full HD; butuh GPU diskret agar render cepat."
+    },
+    {
+      "id": "portrait-360p",
+      "orientation": "portrait",
+      "aspect": "9:16",
+      "label": "360p",
+      "width": 360,
+      "height": 640,
+      "tier": "Ringan",
+      "note": "Vertikal paling ringan untuk feed sosial media."
+    },
+    {
+      "id": "portrait-480p",
+      "orientation": "portrait",
+      "aspect": "9:16",
+      "label": "480p",
+      "width": 480,
+      "height": 854,
+      "tier": "Ringan",
+      "note": "Vertikal ringan dengan detail lebih baik."
+    },
+    {
+      "id": "portrait-720p",
+      "orientation": "portrait",
+      "aspect": "9:16",
+      "label": "720p",
+      "width": 720,
+      "height": 1280,
+      "tier": "Sedang",
+      "note": "HD vertikal; seimbang untuk Reels, Shorts, dan TikTok."
+    },
+    {
+      "id": "portrait-1080p",
+      "orientation": "portrait",
+      "aspect": "9:16",
+      "label": "1080p",
+      "width": 1080,
+      "height": 1920,
+      "tier": "Berat",
+      "note": "Full HD vertikal; butuh GPU diskret."
+    },
+    {
+      "id": "square-480",
+      "orientation": "square",
+      "aspect": "1:1",
+      "label": "480p",
+      "width": 480,
+      "height": 480,
+      "tier": "Ringan",
+      "note": "Persegi ringan untuk feed."
+    },
+    {
+      "id": "square-720",
+      "orientation": "square",
+      "aspect": "1:1",
+      "label": "720p",
+      "width": 720,
+      "height": 720,
+      "tier": "Sedang",
+      "note": "Persegi HD; seimbang untuk feed dan katalog."
+    },
+    {
+      "id": "square-1080",
+      "orientation": "square",
+      "aspect": "1:1",
+      "label": "1080p",
+      "width": 1080,
+      "height": 1080,
+      "tier": "Berat",
+      "note": "Persegi Full HD; butuh GPU diskret."
+    }
+  ]
+}

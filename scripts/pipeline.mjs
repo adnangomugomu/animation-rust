@@ -7,6 +7,14 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+const renderPresetConfig = JSON.parse(
+  fs.readFileSync(path.join(root, "lib", "render-presets.json"), "utf8"),
+);
+const RENDER_PRESETS = renderPresetConfig.presets;
+const DEFAULT_RENDER_PRESET =
+  RENDER_PRESETS.find((preset) => preset.id === renderPresetConfig.default) ??
+  RENDER_PRESETS[0];
+
 const STAGES = [
   "reference",
   "modeling",
@@ -80,6 +88,128 @@ function slugify(input) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
+}
+
+function findRenderPreset(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (!normalized) return undefined;
+  const byId = RENDER_PRESETS.find((preset) => preset.id === normalized);
+  if (byId) return byId;
+  const match = normalized.match(/^(\d{2,5})\s*[x×]\s*(\d{2,5})$/);
+  if (!match) return undefined;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return RENDER_PRESETS.find(
+    (preset) => preset.width === width && preset.height === height,
+  );
+}
+
+function requireRenderPreset(value, label = "ukuran") {
+  const preset = findRenderPreset(value);
+  if (!preset) {
+    fail(
+      `${label} "${value}" tidak dikenal. Pilihan preset: ${RENDER_PRESETS.map((p) => `${p.id} (${p.width}x${p.height})`).join(", ")}`,
+    );
+  }
+  return preset;
+}
+
+function parseRenderPresetFlags(flags, label = "--preset") {
+  if (flags.size !== undefined) {
+    if (typeof flags.size !== "string") {
+      fail("Opsi --size wajib berisi preset atau ukuran, mis. 1280x720.");
+    }
+    return requireRenderPreset(flags.size, "--size");
+  }
+  if (flags.preset !== undefined) {
+    if (typeof flags.preset !== "string") {
+      fail("Opsi --preset wajib berisi ID preset atau ukuran, mis. landscape-720p.");
+    }
+    return requireRenderPreset(flags.preset, "--preset");
+  }
+  if (flags.width !== undefined || flags.height !== undefined) {
+    const width = Number(flags.width);
+    const height = Number(flags.height);
+    if (!Number.isInteger(width) || !Number.isInteger(height)) {
+      fail("Opsi --width dan --height wajib berupa angka dan diisi berpasangan.");
+    }
+    const preset = RENDER_PRESETS.find(
+      (p) => p.width === width && p.height === height,
+    );
+    if (!preset) {
+      fail(
+        `Ukuran ${width}x${height} tidak ada di daftar preset. Pilihan: ${RENDER_PRESETS.map((p) => `${p.id} (${p.width}x${p.height})`).join(", ")}`,
+      );
+    }
+    return preset;
+  }
+  void label;
+  return undefined;
+}
+
+function animationRenderPreset(animation) {
+  const byId = RENDER_PRESETS.find(
+    (preset) => preset.id === animation.render_preset,
+  );
+  if (byId) return byId;
+  const bySize = RENDER_PRESETS.find(
+    (preset) =>
+      preset.width === Number(animation.render_width) &&
+      preset.height === Number(animation.render_height),
+  );
+  return bySize ?? DEFAULT_RENDER_PRESET;
+}
+
+function presetSummary(preset) {
+  return `${preset.width}x${preset.height} (${preset.id}, ${preset.tier})`;
+}
+
+function updateAnimationPreset(db, project, animation, preset, actor = "pipeline") {
+  const current = animationRenderPreset(animation);
+  if (
+    animation.render_preset === preset.id &&
+    Number(animation.render_width) === preset.width &&
+    Number(animation.render_height) === preset.height
+  ) {
+    return { animation, changed: false };
+  }
+  if (animation.render_status === "running") {
+    fail(
+      `Render animasi #${animation.id} sedang berjalan. Selesaikan atau tandai gagal sebelum mengganti ukuran video.`,
+    );
+  }
+  const invalidated = ["done", "queued"].includes(animation.render_status);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE animations
+       SET render_preset = ?, render_width = ?, render_height = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(preset.id, preset.width, preset.height, animation.id);
+    if (invalidated) {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(animation.id);
+      clearAnimationOutputs(db, project, animation.id, "render");
+    }
+    logEvent(
+      db,
+      project.id,
+      "render",
+      invalidated ? "warn" : "info",
+      invalidated
+        ? `Ukuran video animasi #${animation.id} diubah ke ${presetSummary(preset)} lewat ${actor}. Render ditandai perlu diulang.`
+        : `Ukuran video animasi #${animation.id} diatur ke ${presetSummary(preset)} lewat ${actor}.`,
+    );
+    syncAggregateStage(db, project.id);
+  })();
+  return {
+    animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(animation.id),
+    changed: true,
+    previous: current,
+  };
 }
 
 function parseArgs(argv) {
@@ -377,16 +507,17 @@ if (!command || flags.help) {
           "artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>] [--animation <id>]",
           "log <slug> <stage> --level <level> --message <text>",
           "create --name <name> [--slug <slug>] [--description <text>] [--style <text>] [--prompts <json>]",
-          "animation-add <slug> --title <text> --duration <detik> --prompt <text>",
-          "animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>]",
+          "animation-add <slug> --title <text> --duration <detik> --prompt <text> [--preset <id|WxH>]",
+          "animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>] [--preset <id|WxH>]",
           "animation-claim <slug> <animationId>",
           "animation-complete <slug> <animationId> --notes <text>",
           "animation-fail <slug> <animationId> --notes <text>",
+          "render-preset <slug> <animationId> <preset|WxH>",
           "render-claim <slug> <animationId>",
           "render-complete <slug> <animationId> --notes <text>",
           "render-fail <slug> <animationId> --notes <text>",
           "delete <slug> --force",
-          "encode <slug> (--input <video> | --frames <dir> [--pattern %04d.png] [--fps 24]) --output <video> [--encoder rav1e] [--video-params <args>] [--workers N] [--label <text>] [--animation <id>]",
+          "encode <slug> (--input <video> | --frames <dir> [--pattern %04d.png] [--fps 24]) --output <video> [--size <preset|WxH>] [--encoder rav1e] [--video-params=\"--quantizer 70\"] [--workers N] [--label <text>] [--animation <id>]",
         ],
       },
       null,
@@ -677,12 +808,13 @@ if (command === "list") {
 } else if (command === "animation-add") {
   const slug = positional[1];
   if (!slug) {
-    fail("Pemakaian: animation-add <slug> --title <text> --duration <detik> --prompt <text>");
+    fail("Pemakaian: animation-add <slug> --title <text> --duration <detik> --prompt <text> [--preset <id|WxH>]");
   }
   const project = getProject(db, slug);
   const title = typeof flags.title === "string" ? flags.title.trim() : "";
   const prompt = typeof flags.prompt === "string" ? flags.prompt.trim() : "";
   const duration = Number(String(flags.duration ?? "").replace(",", "."));
+  const preset = parseRenderPresetFlags(flags) ?? DEFAULT_RENDER_PRESET;
   if (!title) fail("Opsi --title wajib diisi.");
   if (!prompt) fail("Opsi --prompt wajib diisi.");
   if (!Number.isFinite(duration) || duration <= 0 || duration > 120) {
@@ -696,10 +828,20 @@ if (command === "list") {
     const info = db
       .prepare(
         `INSERT INTO animations
-         (project_id, title, prompt, duration_seconds, order_index, status, render_status)
-         VALUES (?, ?, ?, ?, ?, 'idle', 'idle')`,
+         (project_id, title, prompt, duration_seconds, order_index, status, render_status,
+          render_preset, render_width, render_height)
+         VALUES (?, ?, ?, ?, ?, 'idle', 'idle', ?, ?, ?)`,
       )
-      .run(project.id, title, prompt, duration, next.next_order);
+      .run(
+        project.id,
+        title,
+        prompt,
+        duration,
+        next.next_order,
+        preset.id,
+        preset.width,
+        preset.height,
+      );
     animationId = Number(info.lastInsertRowid);
     logEvent(db, project.id, "animation", "info", `Animasi #${animationId} ditambahkan: ${title}.`);
     syncAggregateStage(db, project.id);
@@ -717,7 +859,7 @@ if (command === "list") {
 } else if (command === "animation-update") {
   const [, slug, animationIdRaw] = positional;
   if (!slug || !animationIdRaw) {
-    fail("Pemakaian: animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>]");
+    fail("Pemakaian: animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>] [--preset <id|WxH>]");
   }
   const project = getProject(db, slug);
   const existing = requireAnimation(db, project, animationIdRaw);
@@ -726,33 +868,71 @@ if (command === "list") {
   const duration = flags.duration !== undefined
     ? Number(String(flags.duration).replace(",", "."))
     : Number(existing.duration_seconds);
+  const requestedPreset = parseRenderPresetFlags(flags);
+  const currentPreset = animationRenderPreset(existing);
+  const targetPreset = requestedPreset ?? currentPreset;
   if (!title) fail("Judul animasi tidak boleh kosong.");
   if (!prompt) fail("Prompt animasi tidak boleh kosong.");
   if (!Number.isFinite(duration) || duration <= 0 || duration > 120) {
     fail("Durasi harus antara 0.1 dan 120.");
   }
-  const changed =
+  const contentChanged =
     existing.title !== title ||
     existing.prompt !== prompt ||
     Number(existing.duration_seconds) !== duration;
-  if (changed) {
+  const presetChanged =
+    existing.render_preset !== targetPreset.id ||
+    Number(existing.render_width) !== targetPreset.width ||
+    Number(existing.render_height) !== targetPreset.height;
+  if (presetChanged && existing.render_status === "running") {
+    fail(
+      `Render animasi #${existing.id} sedang berjalan. Selesaikan atau tandai gagal sebelum mengganti ukuran video.`,
+    );
+  }
+  if (contentChanged || presetChanged) {
     db.transaction(() => {
       db.prepare(
-        `UPDATE animations SET title = ?, prompt = ?, duration_seconds = ?, updated_at = datetime('now') WHERE id = ?`,
-      ).run(title, prompt, duration, existing.id);
-      if (existing.status === "done") {
+        `UPDATE animations
+         SET title = ?, prompt = ?, duration_seconds = ?,
+             render_preset = ?, render_width = ?, render_height = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(
+        title,
+        prompt,
+        duration,
+        targetPreset.id,
+        targetPreset.width,
+        targetPreset.height,
+        existing.id,
+      );
+      if (contentChanged && existing.status === "done") {
         db.prepare(
           "UPDATE animations SET status = 'stale', completed_at = NULL, notes = '' WHERE id = ?",
         ).run(existing.id);
         clearAnimationOutputs(db, project, existing.id, "animation");
       }
-      if (["done", "queued", "running"].includes(existing.render_status)) {
+      if (
+        (contentChanged || presetChanged) &&
+        ["done", "queued", "running"].includes(existing.render_status)
+      ) {
         db.prepare(
           "UPDATE animations SET render_status = 'stale', render_completed_at = NULL, render_notes = '' WHERE id = ?",
         ).run(existing.id);
         clearAnimationOutputs(db, project, existing.id, "render");
       }
-      logEvent(db, project.id, "animation", "info", `Animasi #${existing.id} diperbarui.`);
+      if (presetChanged) {
+        logEvent(
+          db,
+          project.id,
+          "render",
+          "info",
+          `Ukuran video animasi #${existing.id} diatur ke ${presetSummary(targetPreset)} lewat animation-update.`,
+        );
+      }
+      if (contentChanged) {
+        logEvent(db, project.id, "animation", "info", `Animasi #${existing.id} diperbarui.`);
+      }
       syncAggregateStage(db, project.id);
     })();
   }
@@ -761,6 +941,35 @@ if (command === "list") {
       {
         animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(existing.id),
         project: projectDetail(db, slug),
+      },
+      null,
+      2,
+    ),
+  );
+} else if (command === "render-preset") {
+  const [, slug, animationIdRaw, presetRaw] = positional;
+  if (!slug || !animationIdRaw || !presetRaw) {
+    fail(
+      `Pemakaian: render-preset <slug> <animationId> <preset|WxH>. Pilihan: ${RENDER_PRESETS.map((p) => p.id).join(", ")}`,
+    );
+  }
+  const project = getProject(db, slug);
+  const animation = requireAnimation(db, project, animationIdRaw);
+  const preset = requireRenderPreset(presetRaw, "Preset");
+  const result = updateAnimationPreset(db, project, animation, preset, "render-preset CLI");
+  console.log(
+    JSON.stringify(
+      {
+        changed: result.changed,
+        preset,
+        animation: result.animation,
+        sizes: RENDER_PRESETS.map((p) => ({
+          id: p.id,
+          orientation: p.orientation,
+          width: p.width,
+          height: p.height,
+          tier: p.tier,
+        })),
       },
       null,
       2,
@@ -869,7 +1078,7 @@ if (command === "list") {
   const slug = positional[1];
   if (!slug) {
     fail(
-      "Pemakaian: encode <slug> (--input <video> | --frames <dir>) --output <video> [--encoder rav1e]",
+      "Pemakaian: encode <slug> (--input <video> | --frames <dir>) --output <video> [--size <preset|WxH>] [--encoder rav1e]",
     );
   }
   const project = getProject(db, slug);
@@ -880,56 +1089,95 @@ if (command === "list") {
   const concat = typeof flags.concat === "string" ? flags.concat : "ffmpeg";
   const workers = flags.workers !== undefined ? String(flags.workers) : null;
   const label = typeof flags.label === "string" ? flags.label : "Video final";
+  let animation = null;
   let animationId = null;
   if (flags.animation !== undefined) {
     const parsed = Number(flags.animation);
     if (!Number.isInteger(parsed) || parsed <= 0) {
       fail("Opsi --animation harus berupa ID animasi yang valid.");
     }
-    const animation = db
-      .prepare("SELECT id FROM animations WHERE id = ? AND project_id = ?")
+    animation = db
+      .prepare("SELECT * FROM animations WHERE id = ? AND project_id = ?")
       .get(parsed, project.id);
     if (!animation) fail(`Animasi #${flags.animation} tidak ditemukan.`);
     animationId = parsed;
   }
+  const explicitPreset = parseRenderPresetFlags(flags, "--size");
+  const targetPreset =
+    explicitPreset ?? (animation ? animationRenderPreset(animation) : null);
+  const targetFilter = targetPreset
+    ? `scale=${targetPreset.width}:${targetPreset.height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${targetPreset.width}:${targetPreset.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`
+    : null;
+  const requestedFps = flags.fps !== undefined ? String(flags.fps) : "24";
 
   let inputFsPath = null;
   let intermediate = null;
   try {
     if (typeof flags.input === "string") {
-      inputFsPath = normalizeProjectPath(slug, flags.input, "--input").fsPath;
-      if (!fs.existsSync(inputFsPath)) fail(`Input video tidak ditemukan: ${inputFsPath}`);
+      const inputPath = normalizeProjectPath(slug, flags.input, "--input").fsPath;
+      if (!fs.existsSync(inputPath)) fail(`Input video tidak ditemukan: ${inputPath}`);
+      if (targetFilter) {
+        intermediate = path.join(path.dirname(output.fsPath), ".av1an-input.mkv");
+        const ffmpeg = spawnSync(
+          "ffmpeg",
+          [
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            inputPath,
+            "-vf",
+            targetFilter,
+            "-c:v",
+            "ffv1",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            intermediate,
+          ],
+          { cwd: root, encoding: "utf8" },
+        );
+        if (ffmpeg.status !== 0) {
+          fail(`ffmpeg gagal menyiapkan video antara: ${(ffmpeg.stderr || "").trim().slice(-600)}`);
+        }
+        inputFsPath = intermediate;
+      } else {
+        inputFsPath = inputPath;
+      }
     } else if (typeof flags.frames === "string") {
       const frames = normalizeProjectPath(slug, flags.frames, "--frames");
       if (!fs.existsSync(frames.fsPath) || !fs.statSync(frames.fsPath).isDirectory()) {
         fail(`Folder frame tidak ditemukan: ${frames.fsPath}`);
       }
       const pattern = typeof flags.pattern === "string" ? flags.pattern : "%04d.png";
-      const fps = flags.fps !== undefined ? String(flags.fps) : "24";
       intermediate = path.join(
         path.dirname(output.fsPath),
         ".av1an-input.mkv",
       );
-      const ffmpeg = spawnSync(
-        "ffmpeg",
-        [
-          "-y",
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-framerate",
-          fps,
-          "-i",
-          path.join(frames.fsPath, pattern),
-          "-c:v",
-          "ffv1",
-          "-pix_fmt",
-          "yuv420p",
-          "-an",
-          intermediate,
-        ],
-        { cwd: root, encoding: "utf8" },
+      const ffmpegArgs = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-framerate",
+        requestedFps,
+        "-i",
+        path.join(frames.fsPath, pattern),
+      ];
+      if (targetFilter) ffmpegArgs.push("-vf", targetFilter);
+      ffmpegArgs.push(
+        "-c:v",
+        "ffv1",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        intermediate,
       );
+      const ffmpeg = spawnSync("ffmpeg", ffmpegArgs, {
+        cwd: root,
+        encoding: "utf8",
+      });
       if (ffmpeg.status !== 0) {
         fail(`ffmpeg gagal membuat video antara: ${(ffmpeg.stderr || "").trim().slice(-600)}`);
       }
@@ -939,6 +1187,9 @@ if (command === "list") {
     }
 
     fs.mkdirSync(path.dirname(output.fsPath), { recursive: true });
+    if (fs.existsSync(output.fsPath)) {
+      fs.rmSync(output.fsPath, { force: true });
+    }
     const args = [
       "-i",
       inputFsPath,
@@ -950,6 +1201,7 @@ if (command === "list") {
       "/tmp/av1an.log",
       "-c",
       concat,
+      "--force",
     ];
     if (videoParams) args.push("-v", videoParams);
     if (workers) args.push("-w", workers);
@@ -971,11 +1223,62 @@ if (command === "list") {
       fail("Av1an selesai tetapi file output tidak ditemukan.");
     }
 
+    let probe = null;
+    const probed = spawnSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height,r_frame_rate,nb_read_frames:format=duration",
+        "-count_frames",
+        "-of",
+        "json",
+        output.fsPath,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    if (probed.status === 0) {
+      try {
+        probe = JSON.parse(probed.stdout);
+      } catch {
+        probe = null;
+      }
+    }
+    const stream = probe?.streams?.[0] ?? null;
+    const outWidth = stream?.width ?? targetPreset?.width ?? null;
+    const outHeight = stream?.height ?? targetPreset?.height ?? null;
+    const outDuration = probe?.format?.duration
+      ? Math.round(Number(probe.format.duration) * 1000) / 1000
+      : null;
+    const outFrames = stream?.nb_read_frames
+      ? Number(stream.nb_read_frames)
+      : null;
+    if (
+      targetPreset &&
+      stream &&
+      (Number(stream.width) !== targetPreset.width ||
+        Number(stream.height) !== targetPreset.height)
+    ) {
+      fail(
+        `Ukuran video hasil encode ${stream.width}x${stream.height} tidak sesuai preset ${targetPreset.id} (${targetPreset.width}x${targetPreset.height}).`,
+      );
+    }
+
     const meta = JSON.stringify({
       engine: `av1an+${encoder}`,
       encoder,
       video_params: videoParams,
       input: normalizeProjectPath(slug, flags.input ?? flags.frames, "input").dbPath,
+      width: outWidth,
+      height: outHeight,
+      size: outWidth && outHeight ? [outWidth, outHeight] : null,
+      preset: targetPreset?.id ?? null,
+      fps: stream?.r_frame_rate ?? null,
+      frames: outFrames,
+      duration_s: outDuration,
     });
     db.prepare(
       `DELETE FROM artifacts
@@ -995,7 +1298,7 @@ if (command === "list") {
       project.id,
       "render",
       "success",
-      `Video di-encode dengan Av1an (${encoder}): ${output.dbPath}`,
+      `Video di-encode dengan Av1an (${encoder})${outWidth && outHeight ? ` ${outWidth}x${outHeight}` : ""}: ${output.dbPath}`,
     );
     const artifact = db
       .prepare("SELECT * FROM artifacts WHERE id = ?")
@@ -1007,6 +1310,11 @@ if (command === "list") {
           output: output.dbPath,
           engine: `av1an+${encoder}`,
           bytes: fs.statSync(output.fsPath).size,
+          width: outWidth,
+          height: outHeight,
+          preset: targetPreset?.id ?? null,
+          frames: outFrames,
+          duration_s: outDuration,
           artifact,
         },
         null,

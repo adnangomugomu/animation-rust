@@ -2,10 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { AnimationRow, ArtifactRow } from "@/lib/queries";
-import { savePromptAction, setAnimationStateAction } from "@/lib/actions";
+import {
+  savePromptAction,
+  setAnimationStateAction,
+  setRenderPresetAction,
+} from "@/lib/actions";
 import { buildRenderOpencodePrompt, formatDuration } from "@/lib/opencode-prompts";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { isVideoArtifact } from "@/lib/artifacts";
+import {
+  ORIENTATION_LABEL,
+  RENDER_GROUPS,
+  RENDER_PRESETS,
+  getRenderPresetForAnimation,
+  type RenderPreset,
+} from "@/lib/render-presets";
 import ArtifactGallery from "./ArtifactGallery";
 import ExportVideoButton from "./ExportVideoButton";
 import OpencodePromptModal from "./OpencodePromptModal";
@@ -17,6 +28,142 @@ import {
   ReadySwitch,
 } from "./StageSwitch";
 import { CheckIcon, CopyIcon } from "./CopyIcons";
+
+function PresetShape({ preset }: { preset: RenderPreset }) {
+  const ratio = preset.width / preset.height;
+  const width = ratio >= 1 ? 20 : Math.max(7, Math.round(20 * ratio));
+  const height = ratio >= 1 ? Math.max(7, Math.round(20 / ratio)) : 20;
+  return (
+    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center">
+      <span
+        aria-hidden="true"
+        className="block rounded-[3px] border-[1.5px] border-current"
+        style={{ width, height }}
+      />
+    </span>
+  );
+}
+
+function RenderSizeSelector({
+  slug,
+  animation,
+}: {
+  slug: string;
+  animation: AnimationRow;
+}) {
+  const current = getRenderPresetForAnimation(animation);
+  const running = animation.render_status === "running";
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function choosePreset(preset: RenderPreset) {
+    if (savingId || running || preset.id === current.id) return;
+    setSavingId(preset.id);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.set("slug", slug);
+      formData.set("animation_id", String(animation.id));
+      formData.set("preset", preset.id);
+      const result = await setRenderPresetAction(formData);
+      if (!result.ok) setError(result.error);
+    } catch {
+      setError("Gagal menyimpan ukuran video.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-line bg-elevated p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">Ukuran video</p>
+          <p className="text-xs text-muted">
+            Pilih orientasi dan resolusi sesuai kemampuan PC. Preset ini
+            dipakai oleh prompt OpenCode, render, dan encode.
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-xs font-medium tabular-nums">
+            {ORIENTATION_LABEL[current.orientation]} · {current.width}×
+            {current.height}
+          </p>
+          <p className="mt-0.5 text-xs text-muted">
+            {current.tier} · {current.note}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        {RENDER_GROUPS.map((group) => (
+          <div
+            key={group.orientation}
+            className="rounded-lg border border-line bg-surface p-2.5"
+          >
+            <p className="px-1 pb-1.5 text-xs font-medium">
+              {group.title}{" "}
+              <span className="font-normal text-muted">({group.ratio})</span>
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {RENDER_PRESETS.filter(
+                (preset) => preset.orientation === group.orientation,
+              ).map((preset) => {
+                const selected = preset.id === current.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={`Pilih ukuran ${group.title} ${preset.label} ${preset.width} kali ${preset.height}`}
+                    title={preset.note}
+                    disabled={running || savingId !== null}
+                    onClick={() => choosePreset(preset)}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                      selected
+                        ? "border-brand bg-brand-soft text-ink"
+                        : "border-line bg-elevated text-ink hover:border-brand"
+                    }`}
+                  >
+                    <PresetShape preset={preset} />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium">
+                        {preset.label}{" "}
+                        <span className="font-normal text-muted">
+                          {preset.tier}
+                        </span>
+                      </span>
+                      <span className="block text-[11px] tabular-nums text-muted">
+                        {preset.width}×{preset.height}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <span>
+          Mengubah ukuran pada animasi yang sudah dirender menandai render
+          perlu diulang.
+        </span>
+        {savingId ? <span>Menyimpan ukuran...</span> : null}
+        {running ? <span>Render sedang berjalan; ukuran terkunci.</span> : null}
+      </div>
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function RenderPromptBox({
   slug,
@@ -255,6 +402,7 @@ function RenderJobCard({
       title: animation.title,
       duration: Number(animation.duration_seconds),
       renderPrompt,
+      renderPreset: getRenderPresetForAnimation(animation),
     });
   }
 
@@ -357,6 +505,8 @@ function RenderJobCard({
           </div>
         </div>
       </div>
+
+      <RenderSizeSelector slug={slug} animation={animation} />
 
       <RenderPromptBox
         slug={slug}
@@ -484,8 +634,8 @@ export default function RenderPanel({
         <div>
           <p className="text-sm font-medium">Render per animasi</p>
           <p className="text-xs text-muted">
-            Setiap animasi dirender sesuai judul, prompt, dan durasinya
-            masing-masing.
+            Setiap animasi dirender sesuai judul, prompt, durasi, dan ukuran
+            video masing-masing.
           </p>
         </div>
 

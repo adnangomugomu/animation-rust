@@ -1,4 +1,4 @@
-# Pipeline & Panduan Pengembangan — Animasi Anak
+# Pipeline & Panduan Pengembangan — Animasi Creator
 
 Dokumen lengkap. Ringkasan aturan wajib ada di `AGENTS.md`.
 
@@ -67,7 +67,7 @@ reference -> modeling -> texture -> rigging -> animation -> render
 | 3 | `texture` | Material, warna, UV, kerapian mesh, target LOD | MCP `hullyeah` | `textured.glb` + map `normal/ao/orm/albedo` PNG |
 | 4 | `rigging` | Struktur tulang, sendi, skinning, batasan gerak | MCP `bonedry` | `rigged.glb` |
 | 5 | `animation` | Banyak skenario animasi: judul, prompt gerakan, durasi (detik) | MCP `bonedry` | per animasi `anim-<id>/animated.glb` + `anim-<id>/contact_sheet.png` |
-| 6 | `render` | Prompt setting render (kamera, cahaya, engine, resolusi) + dirender per skenario animasi | MCP `jolteon` + **Av1an + rav1e** (+ `ffmpeg`) | per animasi `anim-<id>/preview.png` + `anim-<id>/final.webm` (AV1); legacy `final.webm`/turnaround tetap didukung |
+| 6 | `render` | Prompt setting render (kamera, cahaya, engine) + preset ukuran video (Landscape/Portrait/Persegi, 360p–1080p) + dirender per skenario animasi | MCP `jolteon` + **Av1an + rav1e** (+ `ffmpeg`) | per animasi `anim-<id>/preview.png` + `anim-<id>/final.webm` (AV1, ukuran sesuai preset); legacy `final.webm`/turnaround tetap didukung |
 
 Aturan antar-tahap:
 
@@ -111,6 +111,24 @@ public/projects/<slug>/
   06-render/anim-2/preview.png
   06-render/anim-2/final.webm
 ```
+
+### 3.1 Preset Ukuran Video (Render & Video)
+
+Sumber tunggal preset ada di `lib/render-presets.json` dan dipakai UI, prompt
+OpenCode, `scripts/pipeline.mjs`, dan encode video. Pengguna memilih preset per
+animasi di kartu Render & Video agar beban render sesuai kemampuan PC.
+
+| Orientasi | Preset (`id`) | Ukuran | Rasio | Beban |
+|---|---|---|---|---|
+| Landscape | `landscape-360p` / `landscape-480p` / `landscape-720p` / `landscape-1080p` | 640×360 / 854×480 / 1280×720 / 1920×1080 | 16:9 | Ringan / Ringan / Sedang / Berat |
+| Portrait | `portrait-360p` / `portrait-480p` / `portrait-720p` / `portrait-1080p` | 360×640 / 480×854 / 720×1280 / 1080×1920 | 9:16 | Ringan / Ringan / Sedang / Berat |
+| Persegi | `square-480` / `square-720` / `square-1080` | 480×480 / 720×720 / 1080×1080 | 1:1 | Ringan / Sedang / Berat |
+
+Default animasi baru: `landscape-1080p`. Ukuran disimpan di kolom animations
+`render_preset`, `render_width`, `render_height` dan selalu ikut di data
+`project`/`next` (`pending_renders`). Mengganti preset pada animasi yang sudah
+dirender menandai render `stale` dan menghapus hasil lama; prompt OpenCode,
+perintah encode, serta ukuran preview wajib mengikuti preset tersebut.
 
 ## 4. Skema Database (SQLite)
 
@@ -227,12 +245,15 @@ Status yang dipakai:
     `06-render/anim-<id>/export.mp4` bila sumbernya belum MP4) dengan nama file
     `<slug>-<judul-animasi>.mp4`; tombol nonaktif bila animasi belum punya video.
   - Tahap **Render**: kartu "Render per animasi" juga tampil di luar kartu
-    tahap (berdiri sendiri). Daftar memuat prompt tahap (setting
-    render) menempel di tiap kartu animasi (bisa diedit dari menu tiga titik;
-    berlaku global untuk tahap render), switch siap render per animasi
+    tahap (berdiri sendiri). Daftar memuat pemilih **Ukuran video** per animasi
+    (grup Landscape 16:9, Portrait 9:16, dan Persegi 1:1 dengan preset 360p,
+    480p, 720p, 1080p beserta label beban Ringan/Sedang/Berat), prompt tahap
+    (setting render) menempel di tiap kartu animasi (bisa diedit dari menu tiga
+    titik; berlaku global untuk tahap render), switch siap render per animasi
     (terkunci sampai animasinya selesai), catatan render, dan video/preview per
-    animasi. Untuk projek lama tanpa skenario animasi, editor prompt tampil di
-    atas daftar.
+    animasi. Mengubah ukuran video menandai render `stale` dan menghapus hasil
+    lama; ukuran terkunci saat render sedang berjalan. Untuk projek lama tanpa
+    skenario animasi, editor prompt tampil di atas daftar.
   - Kartu **Informasi projek**: dibuat, diperbarui, artefak, **ukuran folder**
     (`public/projects/<slug>` dihitung rekursif dari seluruh input/output),
     dan tahap selesai.
@@ -259,23 +280,28 @@ npm run pipeline -- complete <slug> <stage> --notes "..."
 npm run pipeline -- fail <slug> <stage> --notes "..."
 npm run pipeline -- artifact <slug> <stage> --kind glb --label "Model GLB" --path projects/<slug>/02-modeling/model.glb --meta '{"engine":"sculta"}' [--animation <id>]
 npm run pipeline -- log <slug> <stage> --level success --message "..."
-npm run pipeline -- animation-add <slug> --title "Anak Melompat" --duration 4 --prompt "..."
-npm run pipeline -- animation-update <slug> <animationId> [--title ... --duration ... --prompt ...]
+npm run pipeline -- animation-add <slug> --title "Anak Melompat" --duration 4 --prompt "..." [--preset portrait-720p]
+npm run pipeline -- animation-update <slug> <animationId> [--title ... --duration ... --prompt ... --preset <id|WxH>]
 npm run pipeline -- animation-claim <slug> <animationId>
 npm run pipeline -- animation-complete <slug> <animationId> --notes "..."
 npm run pipeline -- animation-fail <slug> <animationId> --notes "..."
+npm run pipeline -- render-preset <slug> <animationId> <preset|WxH>
 npm run pipeline -- render-claim <slug> <animationId>
 npm run pipeline -- render-complete <slug> <animationId> --notes "..."
 npm run pipeline -- render-fail <slug> <animationId> --notes "..."
-npm run pipeline -- encode <slug> --frames <dir> --output <video.webm> --animation <animationId>
+npm run pipeline -- encode <slug> --frames <dir> --output <video.webm> --animation <animationId> [--size <preset|WxH>]
 npm run pipeline -- delete <slug> --force     # hapus projek + folder public/projects/<slug> paksa
 ```
 
-Tabel `animations` (migrasi `002_animations.sql`) menyimpan skenario animasi per
-projek: `title`, `prompt`, `duration_seconds`, `order_index`, status eksekusi
-animasi (`status`, `notes`, `started_at`, `completed_at`), dan status render
-per animasi (`render_status`, `render_notes`, `render_started_at`,
-`render_completed_at`). Kolom `artifacts.animation_id` menautkan hasil ke
+Tabel `animations` (migrasi `002_animations.sql` dan `003_render_presets.sql`)
+menyimpan skenario animasi per projek: `title`, `prompt`, `duration_seconds`,
+`order_index`, status eksekusi animasi (`status`, `notes`, `started_at`,
+`completed_at`), status render per animasi (`render_status`, `render_notes`,
+`render_started_at`, `render_completed_at`), serta preset ukuran video
+(`render_preset`, `render_width`, `render_height`; default `landscape-1080p` /
+1920×1080). `render-preset` atau `animation-add/update --preset` menerima ID
+preset atau ukuran `LEBARxTINGGI` yang ada di `lib/render-presets.json`;
+perubahan preset menandai render `stale` dan menghapus output lama. Kolom `artifacts.animation_id` menautkan hasil ke
 skenario animasi. Status tahap `animation`/`render` adalah agregat dari semua
 skenario (mis. semua `done` -> tahap `done`). `next` juga mengembalikan
 `animations`, `pending_animations`, dan `pending_renders`.
@@ -370,8 +396,10 @@ rollback`), dan jangan tandai tahap selesai.
   memakai material dari `03-texture/textured.glb`. Export ke
   `05-animation/anim-<id>/animated.glb` + `contact_sheet.png`, catat artefak
   dengan `--animation <id>`, dan `animation-complete <slug> <id>`.
-- `render`: prompt tahap `render` berisi setting kamera/lampu/engine/resolusi.
-  Render dilakukan **per skenario animasi**: agent membaca `pending_renders`,
+- `render`: prompt tahap `render` berisi setting kamera/lampu/engine; ukuran
+  video mengikuti preset per animasi (`render_preset`, `render_width`,
+  `render_height` di `pending_renders`). Render dilakukan **per skenario
+  animasi**: agent membaca `pending_renders`,
   `render-claim <slug> <id>`. Sumber aset wajib: mesh + material/tekstur PBR
   dari `03-texture/textured.glb` (map `albedo.png`, `normal.png`, `orm.png`,
   `ao.png`) dan gerakan/pose dari
@@ -379,9 +407,13 @@ rollback`), dan jangan tandai tahap selesai.
   `textures/images = 0`, **jangan render mesh tanpa tekstur**—pakai mesh +
   material `textured.glb` lalu terapkan pose/gerakan animasi atau tempelkan
   material PBR dari `textured.glb`/map. Render frame (`tools.jolteon.eval`)
-  sesuai durasi animasi (`duration_seconds`), encode Av1an + rav1e ke
-  `06-render/anim-<id>/final.webm` (pakai `encode ... --animation <id>`),
-  catat `preview.png` dengan `--animation <id>`, lalu
+  sesuai durasi animasi (`duration_seconds`) dan ukuran preset animasi
+  (`render_width`×`render_height`, landscape/portrait/persegi). Encode Av1an +
+  rav1e ke `06-render/anim-<id>/final.webm` (pakai `encode ... --animation
+  <id>`); encode otomatis memakai ukuran preset animasi bila `--size` tidak
+  diberikan, menyesuaikan skala/padding bila perlu, dan menyimpan `width`,
+  `height`, `preset`, `frames`, `fps`, `duration_s` di meta artefak. Simpan
+  `preview.png` pada ukuran yang sama, catat dengan `--animation <id>`, lalu
   `render-complete <slug> <id>` (notes menyebutkan mesh/tekstur yang dipakai).
   Artefak `animation_id IS NULL` tetap ditampilkan sebagai hasil lama/umum.
 
@@ -390,12 +422,13 @@ rollback`), dan jangan tandai tahap selesai.
   ```bash
   npm run pipeline -- encode <slug> \
     --frames projects/<slug>/06-render/frames --pattern '%04d.png' --fps 24 \
-    --output projects/<slug>/06-render/final.webm --encoder rav1e --workers 4
+    --size 1280x720 --output projects/<slug>/06-render/final.webm \
+    --encoder rav1e --video-params="--quantizer 75" --workers 4
   npm run pipeline -- encode <slug> --input projects/<slug>/06-render/antara.mkv \
-    --output projects/<slug>/06-render/final.webm --encoder rav1e
+    --size portrait-1080p --output projects/<slug>/06-render/final.webm --encoder rav1e
   ```
 
-  `encode` otomatis mencatat artefak `kind=video` tahap `render` beserta event.
+  `encode` menyesuaikan video ke ukuran preset (`--size`/`--preset`/`--width`+`--height`, atau otomatis dari `--animation <id>`), memaksa output sesuai ukuran tersebut (scale + pad bila frame tidak sama rasio), selalu menimpa file lama tanpa konfirmasi, dan otomatis mencatat artefak `kind=video` tahap `render` beserta event. Bentuk flag `--video-params="--quantizer 70"` (pakai `=`) agar nilainya tidak terbaca sebagai flag terpisah.
   Encoder lain yang tersedia di image: `svt-av1`, `aom`, `vpx`, `x265`, `x264`;
   default pipeline memakai `rav1e` (Rust) agar ekosistem tetap full Rust.
   Av1an dipasang native dari source (tag `v0.5.2` di
