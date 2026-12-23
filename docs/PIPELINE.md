@@ -174,6 +174,8 @@ Status yang dipakai:
   "Projek Baru".
 - `/projects/new` — form buat projek (nama, slug otomatis, deskripsi, gaya).
   Membuat 6 baris `stages` otomatis dengan urutan tetap.
+- Galeri hasil tahap punya tombol **Mode penuh** di tiap artefak (gambar, video,
+  GLB) untuk tampilan layar penuh dengan tombol **Keluar mode penuh** dan Esc.
 - `/projects/[slug]` — detail projek (container 80% di desktop):
   - Stepper 6 tahap dengan status badge sebagai tab; hanya satu tahap yang
     tampil dan berganti horizontal sesuai step yang dipilih (`?stage=<slug>`).

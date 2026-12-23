@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export default function ModelViewer({ url }: { url: string }) {
+export default function ModelViewer({
+  url,
+  heightClass = "h-[320px]",
+}: {
+  url: string;
+  heightClass?: string;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +148,9 @@ export default function ModelViewer({ url }: { url: string }) {
   }, [url]);
 
   return (
-    <div className="relative h-[320px] w-full overflow-hidden bg-elevated">
+    <div
+      className={`relative w-full overflow-hidden bg-elevated ${heightClass}`}
+    >
       <div ref={containerRef} className="h-full w-full" />
       {loading && !error ? (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
