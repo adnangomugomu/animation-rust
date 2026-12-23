@@ -177,11 +177,12 @@ Status yang dipakai:
 - `/projects/[slug]` — detail projek (container 80% di desktop):
   - Stepper 6 tahap dengan status badge sebagai tab; hanya satu tahap yang
     tampil dan berganti horizontal sesuai step yang dipilih (`?stage=<slug>`).
-  - Editor prompt per tahap (textarea + tombol "Tandai siap dieksekusi" /
-    "Simpan prompt"). Menyimpan prompt pada tahap yang sudah `done` menandai
-    tahap itu dan turunannya `stale`. Setelah klik "Tandai siap dieksekusi",
-    muncul modal berisi prompt siap salin untuk OpenCode (tombol "Salin
-    prompt" + "Tutup").
+  - Editor prompt per tahap. Jika prompt masih kosong tampil form; jika sudah
+    terisi prompt ditampilkan sebagai teks (bukan form) dengan menu tiga titik
+    di pojok untuk "Edit prompt" (berlaku untuk semua tahap non-referensi).
+    Menyimpan prompt pada tahap yang sudah `done` menandai tahap itu dan
+    turunannya `stale`. Setelah klik "Tandai siap dieksekusi", muncul modal
+    berisi prompt siap salin untuk OpenCode (tombol "Salin prompt" + "Tutup").
   - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
     model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
     daftar artefak dengan link unduh.
