@@ -3,26 +3,16 @@
 import { useEffect, useState } from "react";
 import type { ArtifactRow } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
+import {
+  isGlbArtifact,
+  isImageArtifact,
+  isVideoArtifact,
+} from "@/lib/artifacts";
 import ModelViewer from "./ModelViewer";
 import VideoPlayer from "./VideoPlayer";
 
 function fileUrl(path: string) {
   return `/${path.replace(/^\/+/, "")}`;
-}
-
-function isImageArtifact(artifact: ArtifactRow) {
-  if (["image", "map", "sheet"].includes(artifact.kind)) return true;
-  return /\.(png|jpe?g|webp|gif|svg)$/i.test(artifact.path);
-}
-
-function isVideoArtifact(artifact: ArtifactRow) {
-  if (artifact.kind === "video") return true;
-  return /\.(mp4|webm|mov)$/i.test(artifact.path);
-}
-
-function isGlbArtifact(artifact: ArtifactRow) {
-  if (artifact.kind === "glb") return true;
-  return /\.glb$/i.test(artifact.path);
 }
 
 function ExpandIcon() {
@@ -104,7 +94,7 @@ export default function ArtifactGallery({
             >
               <div className="relative">
                 {glb ? (
-                  <ModelViewer url={url} />
+                  <ModelViewer url={url} clip={artifactClip(artifact)} />
                 ) : video ? (
                   <VideoPlayer src={url} />
                 ) : image ? (
@@ -231,6 +221,7 @@ export default function ArtifactGallery({
               <div className="m-auto w-full max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface">
                 <ModelViewer
                   url={fileUrl(fullscreen.path)}
+                  clip={artifactClip(fullscreen)}
                   heightClass="h-[calc(100vh-10rem)] max-h-[820px] min-h-[320px]"
                 />
               </div>

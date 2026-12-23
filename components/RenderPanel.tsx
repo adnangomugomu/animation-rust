@@ -5,7 +5,9 @@ import type { AnimationRow, ArtifactRow } from "@/lib/queries";
 import { savePromptAction, setAnimationStateAction } from "@/lib/actions";
 import { buildRenderOpencodePrompt, formatDuration } from "@/lib/opencode-prompts";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { isVideoArtifact } from "@/lib/artifacts";
 import ArtifactGallery from "./ArtifactGallery";
+import ExportVideoButton from "./ExportVideoButton";
 import OpencodePromptModal from "./OpencodePromptModal";
 import { StageStatusBadge } from "./StatusBadge";
 import {
@@ -400,6 +402,11 @@ function RenderJobCard({
           {copied ? <CheckIcon /> : <CopyIcon />}
           {copied ? "Tersalin" : "Salin prompt OpenCode"}
         </button>
+        <ExportVideoButton
+          slug={slug}
+          animationId={animation.id}
+          hasVideo={artifacts.some(isVideoArtifact)}
+        />
         {toggling ? (
           <span className="text-xs text-muted">Menyimpan...</span>
         ) : null}

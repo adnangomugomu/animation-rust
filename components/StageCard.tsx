@@ -15,6 +15,7 @@ type StageCardProps = {
   definition: StageDefinition;
   animations: AnimationRow[];
   artifacts: ArtifactRow[];
+  renderArtifacts: ArtifactRow[];
   prereqMet: boolean;
 };
 
@@ -24,6 +25,7 @@ export default function StageCard({
   definition,
   animations,
   artifacts,
+  renderArtifacts,
   prereqMet,
 }: StageCardProps) {
   const blocked =
@@ -98,6 +100,7 @@ export default function StageCard({
             slug={slug}
             animations={animations}
             artifacts={artifacts}
+            renderArtifacts={renderArtifacts}
           />
         ) : (
           <RenderPanel

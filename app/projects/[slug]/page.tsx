@@ -44,6 +44,9 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
         .filter((item) => item.order_index < selectedStage.order_index)
         .every((item) => item.status === "done")
     : false;
+  const renderArtifacts = artifacts.filter(
+    (artifact) => artifact.stage === "render",
+  );
 
   return (
     <div className="space-y-6">
@@ -102,6 +105,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
                 definition={STAGE_BY_SLUG[selectedStage.stage]}
                 animations={animations}
                 artifacts={selectedArtifacts}
+                renderArtifacts={renderArtifacts}
                 prereqMet={selectedPrereqMet}
               />
             </div>

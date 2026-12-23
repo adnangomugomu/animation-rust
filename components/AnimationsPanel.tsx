@@ -12,7 +12,9 @@ import {
   formatDuration,
 } from "@/lib/opencode-prompts";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { isVideoArtifact } from "@/lib/artifacts";
 import ArtifactGallery from "./ArtifactGallery";
+import ExportVideoButton from "./ExportVideoButton";
 import OpencodePromptModal from "./OpencodePromptModal";
 import { StageStatusBadge } from "./StatusBadge";
 import {
@@ -160,10 +162,12 @@ function AnimationCard({
   slug,
   animation,
   artifacts,
+  renderArtifacts,
 }: {
   slug: string;
   animation: AnimationRow;
   artifacts: ArtifactRow[];
+  renderArtifacts: ArtifactRow[];
 }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(animation.title);
@@ -495,6 +499,15 @@ function AnimationCard({
               {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? "Tersalin" : "Salin prompt OpenCode"}
             </button>
+            <ExportVideoButton
+              slug={slug}
+              animationId={animation.id}
+              hasVideo={renderArtifacts.some(
+                (artifact) =>
+                  artifact.animation_id === animation.id &&
+                  isVideoArtifact(artifact),
+              )}
+            />
             {toggling ? (
               <span className="text-xs text-muted">Menyimpan...</span>
             ) : null}
@@ -534,10 +547,12 @@ export default function AnimationsPanel({
   slug,
   animations,
   artifacts,
+  renderArtifacts,
 }: {
   slug: string;
   animations: AnimationRow[];
   artifacts: ArtifactRow[];
+  renderArtifacts: ArtifactRow[];
 }) {
   const [showAdd, setShowAdd] = useState(animations.length === 0);
 
@@ -594,6 +609,7 @@ export default function AnimationsPanel({
             artifacts={artifacts.filter(
               (artifact) => artifact.animation_id === animation.id,
             )}
+            renderArtifacts={renderArtifacts}
           />
         ))}
       </div>

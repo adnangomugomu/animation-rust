@@ -220,6 +220,10 @@ Status yang dipakai:
   - Kartu animasi (tahap Animasi & Render) menampilkan ikon status di kiri
     judul: centang hijau = selesai, lingkaran kosong = belum selesai (ID internal
     animasi tidak ditampilkan ke pengguna).
+  - Setiap kartu animasi (tahap Animasi & Render) punya tombol **Export video**
+    yang mengunduh video hasil render animasi itu sebagai MP4 H.264 (ffmpeg,
+    `06-render/anim-<id>/export.mp4` bila sumbernya belum MP4) dengan nama file
+    `<slug>-<judul-animasi>.mp4`; tombol nonaktif bila animasi belum punya video.
   - Tahap **Render**: kartu "Render per animasi" juga tampil di luar kartu
     tahap (berdiri sendiri). Daftar memuat prompt tahap (setting
     render) menempel di tiap kartu animasi (bisa diedit dari menu tiga titik;

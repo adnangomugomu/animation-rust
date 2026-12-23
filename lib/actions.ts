@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
@@ -844,4 +845,189 @@ export async function setAnimationStateAction(
   })();
   revalidateProject(slug);
   return { ok: true };
+}
+
+export type ExportVideoResult =
+  | { ok: true; url: string; filename: string }
+  | { ok: false; error: string };
+
+function isInsideDir(baseDir: string, target: string) {
+  const relative = path.relative(baseDir, target);
+  return (
+    relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+  );
+}
+
+function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("ffmpeg", args, {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < 4000) stderr += chunk.toString("utf8");
+    });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code: code ?? -1, stderr }));
+  });
+}
+
+export async function exportAnimationVideoAction(
+  formData: FormData,
+): Promise<ExportVideoResult> {
+  const slug = String(formData.get("slug") ?? "");
+  const animationId = Number(formData.get("animation_id"));
+  if (!Number.isInteger(animationId) || animationId <= 0) {
+    return { ok: false, error: "Animasi tidak valid." };
+  }
+
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id, slug FROM projects WHERE slug = ?")
+    .get(slug) as { id: number; slug: string } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const animation = db
+    .prepare("SELECT id, title FROM animations WHERE id = ? AND project_id = ?")
+    .get(animationId, project.id) as { id: number; title: string } | undefined;
+  if (!animation) return { ok: false, error: "Animasi tidak ditemukan." };
+
+  let projectDir: string;
+  try {
+    projectDir = projectDirForSlug(project.slug);
+  } catch {
+    return { ok: false, error: "Slug projek tidak valid." };
+  }
+
+  const videoArtifacts = db
+    .prepare(
+      `SELECT path FROM artifacts
+       WHERE project_id = ? AND stage = 'render' AND animation_id = ? AND kind = 'video'
+       ORDER BY id DESC`,
+    )
+    .all(project.id, animationId) as { path: string }[];
+
+  let source: { dbPath: string; fsPath: string } | null = null;
+  let existingMp4: { dbPath: string; fsPath: string } | null = null;
+  for (const artifact of videoArtifacts) {
+    const relative = artifact.path.replace(/^\/+/, "");
+    if (!relative.startsWith(`projects/${project.slug}/`)) continue;
+    const fsPath = path.resolve(process.cwd(), "public", relative);
+    if (!isInsideDir(projectDir, fsPath)) continue;
+    try {
+      const stat = fs.lstatSync(fsPath);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size === 0) continue;
+    } catch {
+      continue;
+    }
+    if (!source) source = { dbPath: relative, fsPath };
+    if (/\.mp4$/i.test(relative)) {
+      existingMp4 = { dbPath: relative, fsPath };
+      break;
+    }
+  }
+
+  const filenameBase = `${project.slug}-${slugify(animation.title) || `animasi-${animation.id}`}`;
+  if (existingMp4) {
+    return {
+      ok: true,
+      url: `/${existingMp4.dbPath}`,
+      filename: `${filenameBase}.mp4`,
+    };
+  }
+  if (!source) {
+    return {
+      ok: false,
+      error: "Belum ada video hasil render untuk animasi ini.",
+    };
+  }
+
+  const exportDir = path.join(projectDir, "06-render", `anim-${animation.id}`);
+  const outputFsPath = path.join(exportDir, "export.mp4");
+  const outputDbPath = `projects/${project.slug}/06-render/anim-${animation.id}/export.mp4`;
+
+  let needsExport = true;
+  try {
+    const outputStat = fs.statSync(outputFsPath);
+    const sourceStat = fs.statSync(source.fsPath);
+    if (
+      outputStat.isFile() &&
+      outputStat.size > 0 &&
+      outputStat.mtimeMs >= sourceStat.mtimeMs
+    ) {
+      needsExport = false;
+    }
+  } catch {
+    needsExport = true;
+  }
+
+  if (needsExport) {
+    fs.mkdirSync(exportDir, { recursive: true });
+    const tempPath = path.join(
+      exportDir,
+      `.export-${process.pid}-${Date.now()}.mp4`,
+    );
+    try {
+      const result = await runFfmpeg([
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        source.fsPath,
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        tempPath,
+      ]);
+      if (result.code !== 0) {
+        fs.rmSync(tempPath, { force: true });
+        logEvent(
+          project.id,
+          "render",
+          "error",
+          `Export video animasi #${animationId} gagal: ${result.stderr.trim().slice(-300) || "ffmpeg keluar dengan kode " + result.code}`,
+        );
+        return { ok: false, error: "Gagal mengekspor video." };
+      }
+      fs.renameSync(tempPath, outputFsPath);
+    } catch (error) {
+      fs.rmSync(tempPath, { force: true });
+      const code = (error as NodeJS.ErrnoException).code;
+      return {
+        ok: false,
+        error:
+          code === "ENOENT"
+            ? "ffmpeg tidak tersedia di server."
+            : "Gagal mengekspor video.",
+      };
+    }
+    logEvent(
+      project.id,
+      "render",
+      "success",
+      `Video animasi #${animation.id} (${animation.title}) diekspor ke MP4: ${outputDbPath}`,
+    );
+  }
+
+  return {
+    ok: true,
+    url: `/${outputDbPath}`,
+    filename: `${filenameBase}.mp4`,
+  };
 }
