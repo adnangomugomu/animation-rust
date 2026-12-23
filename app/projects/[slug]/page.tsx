@@ -64,7 +64,7 @@ export default async function ProjectPage({ params }: PageProps) {
         ) : null}
       </header>
 
-      <div className="rounded-2xl border border-line bg-canvas/90 p-2 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.18)] backdrop-blur-md xl:sticky xl:top-[72px] xl:z-20">
+      <div className="z-20 -mx-8 border-b border-line bg-canvas px-8 py-2 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.18)] xl:sticky xl:top-16">
         <StageStepper stages={stages} />
       </div>
 
