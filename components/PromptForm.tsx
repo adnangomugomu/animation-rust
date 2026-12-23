@@ -8,6 +8,7 @@ import {
   unqueueStageAction,
 } from "@/lib/actions";
 import type { StageStatus } from "@/lib/stages";
+import { buildStageOpencodePrompt } from "@/lib/opencode-prompts";
 import OpencodePromptModal from "./OpencodePromptModal";
 import { CheckIcon, CopyIcon } from "./CopyIcons";
 
@@ -118,21 +119,13 @@ export default function PromptForm({
         : "Belum siap";
 
   function buildOpencodePrompt(promptText: string) {
-    return [
-      `Kerjakan projek "${slug}" tahap ${stage} (${stageTitle}) sekarang.`,
-      "",
-      "Langkah:",
-      `1. Baca data projek: npm run pipeline -- project ${slug}`,
-      `2. Lihat tahap siap dieksekusi: npm run pipeline -- next ${slug}`,
-      `3. Klaim tahap: npm run pipeline -- claim ${slug} ${stage}`,
-      `4. Eksekusi memakai MCP ${engine} sesuai prompt tahap di database.`,
-      `5. Simpan hasil ke public/projects/${slug}/..., catat artefak, lalu:`,
-      `   npm run pipeline -- complete ${slug} ${stage} --notes "<ringkasan>"`,
-      "6. Setelah complete, status tahap di website menjadi Selesai.",
-      "",
-      "Prompt tahap:",
-      promptText,
-    ].join("\n");
+    return buildStageOpencodePrompt({
+      slug,
+      stage,
+      stageTitle,
+      engine,
+      prompt: promptText,
+    });
   }
 
   async function handleSave() {

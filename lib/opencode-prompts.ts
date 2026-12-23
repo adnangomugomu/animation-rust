@@ -3,6 +3,68 @@ export function formatDuration(seconds: number): string {
   return `${rounded} detik`;
 }
 
+export function buildStageOpencodePrompt({
+  slug,
+  stage,
+  stageTitle,
+  engine,
+  prompt,
+}: {
+  slug: string;
+  stage: string;
+  stageTitle: string;
+  engine: string;
+  prompt: string;
+}) {
+  const lines = [
+    `Kerjakan projek "${slug}" tahap ${stage} (${stageTitle}) sekarang.`,
+    "",
+    "Langkah:",
+    `1. Baca data projek: npm run pipeline -- project ${slug}`,
+    `2. Lihat tahap siap dieksekusi: npm run pipeline -- next ${slug}`,
+    `3. Klaim tahap: npm run pipeline -- claim ${slug} ${stage}`,
+  ];
+
+  if (stage === "modeling") {
+    lines.push(
+      `4. Input wajib: gambar referensi projek public/projects/${slug}/01-reference/reference.<ext> (cek daftar artifacts di data projek). Eksekusi memakai MCP ${engine} sesuai prompt tahap di database; model harus watertight dan berdiri di z=0.`,
+      `5. Simpan hasil ke public/projects/${slug}/02-modeling/ (model.glb + preview.png), lalu catat artefak:`,
+      `   npm run pipeline -- artifact ${slug} modeling --kind glb --label "Model GLB" --path projects/${slug}/02-modeling/model.glb`,
+      `   npm run pipeline -- artifact ${slug} modeling --kind image --label "Preview Modeling" --path projects/${slug}/02-modeling/preview.png`,
+    );
+  } else if (stage === "texture") {
+    lines.push(
+      `4. Input wajib: mesh hasil modeling public/projects/${slug}/02-modeling/model.glb. Eksekusi memakai MCP ${engine} sesuai prompt tahap di database (repair/remesh/UV/bake PBR).`,
+      `5. Pastikan textured.glb membawa material/tekstur PBR (textures/images > 0) dan simpan di public/projects/${slug}/03-texture/ (textured.glb + albedo.png, normal.png, orm.png, ao.png), lalu catat artefak:`,
+      `   npm run pipeline -- artifact ${slug} texture --kind glb --label "Textured GLB" --path projects/${slug}/03-texture/textured.glb`,
+      `   npm run pipeline -- artifact ${slug} texture --kind map --label "Albedo" --path projects/${slug}/03-texture/albedo.png`,
+      `   npm run pipeline -- artifact ${slug} texture --kind map --label "Normal" --path projects/${slug}/03-texture/normal.png`,
+      `   npm run pipeline -- artifact ${slug} texture --kind map --label "ORM" --path projects/${slug}/03-texture/orm.png`,
+      `   npm run pipeline -- artifact ${slug} texture --kind map --label "AO" --path projects/${slug}/03-texture/ao.png`,
+    );
+  } else if (stage === "rigging") {
+    lines.push(
+      `4. Input wajib: mesh + material/tekstur PBR dari public/projects/${slug}/03-texture/textured.glb (map: albedo.png, normal.png, orm.png, ao.png), BUKAN model.glb. Eksekusi memakai MCP ${engine} (bonedry) sesuai prompt tahap di database; jangan rebuild mesh dari awal.`,
+      `5. Pastikan rigged.glb mempertahankan mesh + material/tekstur dari textured.glb (cek textures/images > 0). Jika bonedry tidak bisa membawa tekstur ke rigged.glb, catat di notes bahwa tahap Animasi/Render wajib memakai material dari 03-texture/textured.glb. Simpan ke public/projects/${slug}/04-rigging/rigged.glb (+ preview/contact sheet bertekstur), lalu catat artefak:`,
+      `   npm run pipeline -- artifact ${slug} rigging --kind glb --label "Rigged GLB" --path projects/${slug}/04-rigging/rigged.glb`,
+    );
+  } else {
+    lines.push(
+      `4. Eksekusi memakai MCP ${engine} sesuai prompt tahap di database.`,
+      `5. Simpan hasil ke public/projects/${slug}/..., lalu catat artefak.`,
+    );
+  }
+
+  lines.push(
+    `6. Selesaikan tahap: npm run pipeline -- complete ${slug} ${stage} --notes "<ringkasan: sebutkan input/mesh/tekstur yang dipakai>"`,
+    `7. Setelah complete, status tahap ${stage} di website menjadi Selesai.`,
+    "",
+    "Prompt tahap:",
+    prompt,
+  );
+  return lines.join("\n");
+}
+
 export function buildAnimationOpencodePrompt({
   slug,
   animationId,

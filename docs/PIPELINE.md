@@ -329,17 +329,23 @@ rollback`), dan jangan tandai tahap selesai.
   `reference.<ext>` ke `01-reference/`, mencatat artefak `kind=image`, dan
   menandai tahap `done`. Mengunggah ulang mengganti gambar dan menandai tahap
   lanjutan `stale`.
-- `modeling`: `tools.sculta.eval({code, strict:true})` lalu
+- `modeling`: input wajib gambar referensi
+  `01-reference/reference.<ext>` (cek daftar artifacts). `tools.sculta.eval({code, strict:true})` lalu
   `tools.sculta.export({path: "public/projects/<slug>/02-modeling/model.glb"})`.
   Gunakan `sculta.inspect({lint:true})` untuk cek watertight/lint. Opsional
   export `.stl`/`.step`. Catat artefak `glb`.
-- `texture`: `tools.hullyeah.eval({load_path: "<...>/model.glb", code: "...", strict:true})`
+- `texture`: input wajib `02-modeling/model.glb`. `tools.hullyeah.eval({load_path: "<...>/model.glb", code: "...", strict:true})`
   untuk repair/remesh/decimate/UV/bake; `tools.hullyeah.export(...)` ke
   `03-texture/textured.glb` dan map PNG (`albedo`, `normal`, `orm`, `ao`).
   Cek `hullyeah.inspect()` (WT, UV, maps). Catat semua artefak.
-- `rigging`: di `tools.bonedry.eval`, muat mesh
-  (eq. `load(".../textured.glb")` / `--in`), definisikan rig/skin,
-  `strict:true`, export ke `04-rigging/rigged.glb`. Cek `bonedry.inspect()`.
+- `rigging`: input wajib `03-texture/textured.glb` (mesh + material PBR +
+  map `albedo.png`, `normal.png`, `orm.png`, `ao.png`), **bukan** `model.glb`.
+  Di `tools.bonedry.eval`, muat mesh bertekstur tersebut, definisikan rig/skin,
+  `strict:true`, export ke `04-rigging/rigged.glb`; jangan rebuild mesh dari
+  awal. Pastikan `rigged.glb` mempertahankan material/tekstur
+  (`textures/images > 0`); jika `bonedry` tidak bisa membawa tekstur, catat di
+  `notes` bahwa tahap Animasi/Render wajib memakai material dari
+  `03-texture/textured.glb`. Cek `bonedry.inspect()`.
 - `animation`: tahap ini berisi **banyak skenario animasi** (tabel `animations`;
   pengguna menambah/mengedit lewat kartu "Skenario animasi"). Setiap skenario
   punya switch sendiri; saat switch hijau, agent membaca `project`/`next`,
