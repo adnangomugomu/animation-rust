@@ -2,6 +2,7 @@ import type { ArtifactRow, StageRow } from "@/lib/queries";
 import type { StageDefinition } from "@/lib/stages";
 import { formatDate } from "@/lib/format";
 import PromptForm from "./PromptForm";
+import ReferenceUploader from "./ReferenceUploader";
 import ArtifactGallery from "./ArtifactGallery";
 import { StageStatusBadge } from "./StatusBadge";
 
@@ -22,6 +23,11 @@ export default function StageCard({
 }: StageCardProps) {
   const blocked =
     !prereqMet && (stage.status === "queued" || stage.status === "stale");
+  const isReference = stage.stage === "reference";
+  const referenceArtifact =
+    artifacts.find((artifact) => artifact.kind === "image") ??
+    artifacts[0] ??
+    null;
 
   return (
     <section
@@ -54,18 +60,27 @@ export default function StageCard({
       ) : null}
 
       <div className="mt-5">
-        <PromptForm
-          slug={slug}
-          stage={stage.stage}
-          initialPrompt={stage.prompt}
-          placeholder={definition.promptHint}
-        />
-        {stage.status === "done" ? (
-          <p className="mt-2 text-xs text-muted">
-            Mengubah prompt tahap yang sudah selesai akan menandai tahap ini dan
-            tahap setelahnya perlu diulang.
-          </p>
-        ) : null}
+        {isReference ? (
+          <ReferenceUploader
+            slug={slug}
+            currentPath={referenceArtifact?.path ?? null}
+          />
+        ) : (
+          <>
+            <PromptForm
+              slug={slug}
+              stage={stage.stage}
+              initialPrompt={stage.prompt}
+              placeholder={definition.promptHint}
+            />
+            {stage.status === "done" ? (
+              <p className="mt-2 text-xs text-muted">
+                Mengubah prompt tahap yang sudah selesai akan menandai tahap ini
+                dan tahap setelahnya perlu diulang.
+              </p>
+            ) : null}
+          </>
+        )}
       </div>
 
       {stage.notes ? (
@@ -83,15 +98,17 @@ export default function StageCard({
         ) : null}
       </div>
 
-      <div className="mt-5 border-t border-line pt-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Hasil tahap</h3>
-          <span className="text-xs text-muted">
-            {artifacts.length} artefak
-          </span>
+      {isReference ? null : (
+        <div className="mt-5 border-t border-line pt-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Hasil tahap</h3>
+            <span className="text-xs text-muted">
+              {artifacts.length} artefak
+            </span>
+          </div>
+          <ArtifactGallery artifacts={artifacts} />
         </div>
-        <ArtifactGallery artifacts={artifacts} />
-      </div>
+      )}
     </section>
   );
 }

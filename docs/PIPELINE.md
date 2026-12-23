@@ -11,7 +11,7 @@ Membangun **website manajemen pipeline animasi 3D** berbasis **Next.js + SQLite*
 Website dipakai manusia untuk:
 
 1. Membuat projek animasi (judul, deskripsi, gaya visual, catatan).
-2. Menulis prompt per tahap (referensi, modeling, texture, rigging, animasi, render).
+2. Menulis prompt per tahap (kecuali referensi yang cukup unggah gambar).
 3. Melihat status tiap tahap dan hasil (gambar, model 3D, video) langsung di browser.
 4. Menandai tahap mana yang siap dieksekusi.
 
@@ -36,7 +36,7 @@ yang sesuai, menyimpan output ke folder projek, lalu memperbarui database.
 | Mesh/Texture Processing | MCP `hullyeah` |
 | Rigging & Animasi | MCP `bonedry` (`bonedry mcp`) |
 | Lighting & Rendering | MCP `jolteon` |
-| Reference Image | Tool `generate_image` (OpenCode), bukan MCP |
+| Reference Image | Upload gambar manual lewat website (tanpa prompt, bukan MCP) |
 | Video Encoding | **Av1an + rav1e** (encode AV1, Rust) + `ffmpeg` (video antara dari frame PNG) |
 | Preview/QA UI | Playwright MCP, viewport **1920×1080** |
 | Runtime | Node.js 20+, npm |
@@ -46,7 +46,10 @@ Aturan keras:
 - **Semua pekerjaan 3D/animasi/render wajib melalui MCP**: `sculta`,
   `hullyeah`, `bonedry`, `jolteon`. Jangan pakai Blender, bpy, Three.js
   headless, atau tool 3D lain untuk menghasilkan aset.
-- Image referensi memakai `generate_image`.
+- Tahap `reference` **tanpa prompt**: pengguna mengunggah gambar referensi lewat
+  website; server menyimpannya ke `public/projects/<slug>/01-reference/`,
+  mencatat artefak `kind=image`, dan menandai tahap selesai. Agent tidak
+  membuat gambar referensi.
 - Konfigurasi MCP projek ada di `opencode.json` root projek (hanya untuk projek
   ini). Binary ada di `~/.local/bin/`.
 - Aplikasi harus bisa jalan lokal tanpa layanan berbayar/cloud.
@@ -59,7 +62,7 @@ reference -> modeling -> texture -> rigging -> animation -> render
 
 | # | Stage (`slug`) | Prompt berisi | Mesin | Output utama |
 |---|---|---|---|---|
-| 1 | `reference` | Deskripsi karakter/objek, gaya, pose, latar | `generate_image` | `reference.png` (boleh variasi) |
+| 1 | `reference` | — (tanpa prompt; unggah gambar) | Upload manual di website | `reference.<ext>` (PNG/JPG/WebP/GIF) |
 | 2 | `modeling` | Bentuk, proporsi, bagian, fitur, skala | MCP `sculta` | `model.glb` (+ `.stl`/`.step` bila perlu) |
 | 3 | `texture` | Material, warna, UV, kerapian mesh, target LOD | MCP `hullyeah` | `textured.glb` + map `normal/ao/orm/albedo` PNG |
 | 4 | `rigging` | Struktur tulang, sendi, skinning, batasan gerak | MCP `bonedry` | `rigged.glb` |
@@ -261,8 +264,11 @@ rollback`), dan jangan tandai tahap selesai.
 
 ### Pemetaan Prompt -> MCP
 
-- `reference`: panggil `generate_image` dengan prompt pengguna + info projek;
-  simpan PNG ke `01-reference/`. Catat artefak `kind=image`.
+- `reference`: tidak dieksekusi agent. Pengguna mengunggah gambar lewat
+  website (komponen upload di kartu Referensi); server action menyimpan
+  `reference.<ext>` ke `01-reference/`, mencatat artefak `kind=image`, dan
+  menandai tahap `done`. Mengunggah ulang mengganti gambar dan menandai tahap
+  lanjutan `stale`.
 - `modeling`: `tools.sculta.eval({code, strict:true})` lalu
   `tools.sculta.export({path: "public/projects/<slug>/02-modeling/model.glb"})`.
   Gunakan `sculta.inspect({lint:true})` untuk cek watertight/lint. Opsional
@@ -418,6 +424,7 @@ Catatan implementasi:
   dijalankan otomatis oleh app dan `scripts/pipeline.mjs`.
 - Font Poppins dimuat lewat `next/font/google`; tema awal mengikuti
   `prefers-color-scheme`, toggle menyimpan pilihan di `localStorage`.
-- Referensi gambar memakai tool `generate_image`; jika penyedia gambar gagal
-  (mis. saldo kosong), tandai tahap `failed` dengan catatan jelas dan jangan
-  mengarang aset pengganti.
+- Referensi gambar diunggah manual lewat website (tanpa prompt), lewat tombol
+  pilih file atau tarik-lepas (drag & drop) ke area unggah. Format yang diterima:
+  PNG, JPG, WebP, GIF, maksimal 10 MB. Mengunggah ulang akan mengganti file lama
+  di `public/projects/<slug>/01-reference/`.

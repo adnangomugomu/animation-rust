@@ -32,11 +32,10 @@ export const STAGES: StageDefinition[] = [
     slug: "reference",
     order: 1,
     title: "Referensi",
-    engine: "generate_image",
+    engine: "unggah gambar",
     folder: "01-reference",
-    summary: "Gambar acuan karakter atau objek.",
-    promptHint:
-      "Contoh: karakter anak laki-laki berusia 8 tahun, rambut ikal, kaos oranye, sepatu kets putih, pose berdiri santai, latar polos, gaya mainan plastik.",
+    summary: "Unggah gambar referensi karakter atau objek.",
+    promptHint: "",
   },
   {
     slug: "modeling",
