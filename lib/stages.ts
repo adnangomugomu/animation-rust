@@ -21,6 +21,7 @@ export type StageDefinition = {
   slug: StageSlug;
   order: number;
   title: string;
+  icon: string;
   engine: string;
   folder: string;
   summary: string;
@@ -32,6 +33,7 @@ export const STAGES: StageDefinition[] = [
     slug: "reference",
     order: 1,
     title: "Referensi",
+    icon: "lucide:image-up",
     engine: "unggah gambar",
     folder: "01-reference",
     summary: "Unggah gambar referensi karakter atau objek.",
@@ -41,6 +43,7 @@ export const STAGES: StageDefinition[] = [
     slug: "modeling",
     order: 2,
     title: "3D Modeling",
+    icon: "lucide:box",
     engine: "sculta",
     folder: "02-modeling",
     summary: "Bentuk model 3D watertight dari referensi.",
@@ -51,6 +54,7 @@ export const STAGES: StageDefinition[] = [
     slug: "texture",
     order: 3,
     title: "Texture & Mesh",
+    icon: "lucide:palette",
     engine: "hullyeah",
     folder: "03-texture",
     summary: "Perbaikan mesh, UV, LOD, dan bake material.",
@@ -61,6 +65,7 @@ export const STAGES: StageDefinition[] = [
     slug: "rigging",
     order: 4,
     title: "Rigging",
+    icon: "lucide:bone",
     engine: "bonedry",
     folder: "04-rigging",
     summary: "Tulang, sendi, dan skinning.",
@@ -71,6 +76,7 @@ export const STAGES: StageDefinition[] = [
     slug: "animation",
     order: 5,
     title: "Animasi",
+    icon: "lucide:person-standing",
     engine: "bonedry",
     folder: "05-animation",
     summary: "Clip gerakan sesuai prompt gerakan.",
@@ -81,6 +87,7 @@ export const STAGES: StageDefinition[] = [
     slug: "render",
     order: 6,
     title: "Render & Video",
+    icon: "lucide:clapperboard",
     engine: "jolteon",
     folder: "06-render",
     summary: "Kamera, lampu, frame, dan video final.",

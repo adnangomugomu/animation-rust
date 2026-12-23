@@ -9,6 +9,8 @@
     "pipeline": "node scripts/pipeline.mjs"
   },
   "dependencies": {
+    "@iconify-json/lucide": "^1.2.169",
+    "@iconify/react": "^6.0.5",
     "better-sqlite3": "^12.11.1",
     "next": "16.5.3",
     "react": "19.3.1",

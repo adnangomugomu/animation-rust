@@ -7,6 +7,7 @@ import ArtifactGallery from "./ArtifactGallery";
 import AnimationsPanel from "./AnimationsPanel";
 import RenderPanel from "./RenderPanel";
 import { StageStatusBadge } from "./StatusBadge";
+import StageIcon from "./StageIcon";
 
 type StageCardProps = {
   slug: string;
@@ -38,10 +39,13 @@ export default function StageCard({
   const headerBlock = (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-semibold text-brand">
-          {definition.order}
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+          <StageIcon icon={definition.icon} className="h-[18px] w-[18px]" />
         </span>
         <div>
+          <p className="text-xs font-medium text-muted">
+            Tahap {definition.order}
+          </p>
           <h2 className="text-lg font-semibold">{definition.title}</h2>
           <p className="mt-0.5 text-sm text-muted">{definition.summary}</p>
         </div>

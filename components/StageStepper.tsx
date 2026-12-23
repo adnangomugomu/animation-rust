@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { StageRow } from "@/lib/queries";
 import { STAGE_BY_SLUG, STATUS_LABEL } from "@/lib/stages";
+import StageIcon from "./StageIcon";
 
 const CIRCLE_STYLES: Record<string, string> = {
   idle: "bg-elevated text-muted border border-line",
@@ -33,6 +34,7 @@ export default function StageStepper({
             key={stage.stage}
             href={`/projects/${slug}?stage=${stage.stage}`}
             scroll={false}
+            title={definition?.summary}
             aria-current={isActive ? "page" : undefined}
             className={`rounded-xl border p-3 transition-colors ${
               isActive
@@ -40,14 +42,21 @@ export default function StageStepper({
                 : "border-line bg-surface hover:border-brand"
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${CIRCLE_STYLES[stage.status] ?? CIRCLE_STYLES.idle}`}
               >
-                {definition?.order ?? stage.order_index}
+                {definition ? (
+                  <StageIcon icon={definition.icon} className="h-4 w-4" />
+                ) : (
+                  stage.order_index
+                )}
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">
+                  <span className="mr-1 text-muted">
+                    {definition?.order ?? stage.order_index}.
+                  </span>
                   {definition?.title ?? stage.stage}
                 </p>
                 <p className="truncate text-xs text-muted">
