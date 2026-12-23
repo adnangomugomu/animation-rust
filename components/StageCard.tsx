@@ -1,15 +1,18 @@
-import type { ArtifactRow, StageRow } from "@/lib/queries";
+import type { AnimationRow, ArtifactRow, StageRow } from "@/lib/queries";
 import type { StageDefinition } from "@/lib/stages";
 import { formatDate } from "@/lib/format";
 import PromptForm from "./PromptForm";
 import ReferenceUploader from "./ReferenceUploader";
 import ArtifactGallery from "./ArtifactGallery";
+import AnimationsPanel from "./AnimationsPanel";
+import RenderPanel from "./RenderPanel";
 import { StageStatusBadge } from "./StatusBadge";
 
 type StageCardProps = {
   slug: string;
   stage: StageRow;
   definition: StageDefinition;
+  animations: AnimationRow[];
   artifacts: ArtifactRow[];
   prereqMet: boolean;
 };
@@ -18,12 +21,15 @@ export default function StageCard({
   slug,
   stage,
   definition,
+  animations,
   artifacts,
   prereqMet,
 }: StageCardProps) {
   const blocked =
     !prereqMet && (stage.status === "queued" || stage.status === "stale");
   const isReference = stage.stage === "reference";
+  const isAnimation = stage.stage === "animation";
+  const isRender = stage.stage === "render";
   const referenceArtifact =
     artifacts.find((artifact) => artifact.kind === "image") ??
     artifacts[0] ??
@@ -65,6 +71,20 @@ export default function StageCard({
             slug={slug}
             currentPath={referenceArtifact?.path ?? null}
           />
+        ) : isAnimation ? (
+          <AnimationsPanel
+            slug={slug}
+            animations={animations}
+            artifacts={artifacts}
+          />
+        ) : isRender ? (
+          <RenderPanel
+            slug={slug}
+            stagePrompt={stage.prompt}
+            placeholder={definition.promptHint}
+            animations={animations}
+            artifacts={artifacts}
+          />
         ) : (
           <>
             <PromptForm
@@ -101,7 +121,7 @@ export default function StageCard({
         ) : null}
       </div>
 
-      {isReference ? null : (
+      {isReference || isAnimation || isRender ? null : (
         <div className="mt-5 border-t border-line pt-5">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-semibold">Hasil tahap</h3>

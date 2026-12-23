@@ -33,10 +33,30 @@ export type StageRow = {
   updated_at: string;
 };
 
+export type AnimationRow = {
+  id: number;
+  project_id: number;
+  title: string;
+  prompt: string;
+  duration_seconds: number;
+  order_index: number;
+  status: StageStatus;
+  notes: string;
+  started_at: string | null;
+  completed_at: string | null;
+  render_status: StageStatus;
+  render_notes: string;
+  render_started_at: string | null;
+  render_completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ArtifactRow = {
   id: number;
   project_id: number;
   stage: StageSlug;
+  animation_id: number | null;
   kind: string;
   label: string;
   path: string;
@@ -105,12 +125,21 @@ export function getEvents(projectId: number, limit = 40): EventRow[] {
     .all(projectId, limit) as EventRow[];
 }
 
+export function getAnimations(projectId: number): AnimationRow[] {
+  return getDb()
+    .prepare(
+      "SELECT * FROM animations WHERE project_id = ? ORDER BY order_index ASC, id ASC",
+    )
+    .all(projectId) as AnimationRow[];
+}
+
 export function getProjectDetail(slug: string) {
   const project = getProjectBySlug(slug);
   if (!project) return null;
   return {
     project,
     stages: getStages(project.id),
+    animations: getAnimations(project.id),
     artifacts: getArtifacts(project.id),
     events: getEvents(project.id),
   };

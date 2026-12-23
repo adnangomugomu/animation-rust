@@ -245,6 +245,31 @@ export async function savePromptAction(formData: FormData): Promise<void> {
           "Prompt berubah setelah selesai. Tahap ditandai perlu diulang.",
         );
       }
+
+      if (stage === "render") {
+        const invalidated = db
+          .prepare(
+            `UPDATE animations
+             SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+                 updated_at = datetime('now')
+             WHERE project_id = ? AND render_status IN ('done', 'queued', 'running')`,
+          )
+          .run(project.id).changes;
+        const animationCount = db
+          .prepare("SELECT COUNT(*) AS count FROM animations WHERE project_id = ?")
+          .get(project.id) as { count: number };
+        if (animationCount.count > 0) {
+          syncAnimationStages(db, project.id);
+        }
+        if (invalidated > 0) {
+          logEvent(
+            project.id,
+            "render",
+            "warn",
+            "Prompt render berubah. Render animasi ditandai perlu diulang.",
+          );
+        }
+      }
     }
   });
   update();
@@ -406,6 +431,344 @@ export async function redoStageAction(
        WHERE id = ?`,
     ).run(stage, project.id);
     logEvent(project.id, stage, "info", "Tahap ditandai perlu dikerjakan ulang.");
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}
+
+type AnimationAggregateStatus =
+  | "idle"
+  | "queued"
+  | "running"
+  | "done"
+  | "failed"
+  | "stale";
+
+function aggregateStatus(values: string[]): AnimationAggregateStatus {
+  if (values.length === 0) return "idle";
+  if (values.some((value) => value === "running")) return "running";
+  if (values.some((value) => value === "queued")) return "queued";
+  if (values.some((value) => value === "stale")) return "stale";
+  if (values.some((value) => value === "failed")) return "failed";
+  if (values.every((value) => value === "done")) return "done";
+  return "idle";
+}
+
+function syncAnimationStages(db: ReturnType<typeof getDb>, projectId: number) {
+  const animations = db
+    .prepare(
+      "SELECT status, render_status FROM animations WHERE project_id = ? ORDER BY order_index ASC, id ASC",
+    )
+    .all(projectId) as { status: string; render_status: string }[];
+  const animationStatus = aggregateStatus(animations.map((row) => row.status));
+  const renderStatus = aggregateStatus(
+    animations.map((row) => row.render_status),
+  );
+
+  const updateStage = db.prepare(
+    `UPDATE stages
+     SET status = ?,
+         completed_at = CASE WHEN ? = 'done' THEN COALESCE(completed_at, datetime('now')) ELSE NULL END,
+         updated_at = datetime('now')
+     WHERE project_id = ? AND stage = ?`,
+  );
+  updateStage.run(animationStatus, animationStatus, projectId, "animation");
+  updateStage.run(renderStatus, renderStatus, projectId, "render");
+
+  const project = db
+    .prepare("SELECT current_stage, status FROM projects WHERE id = ?")
+    .get(projectId) as { current_stage: string; status: string } | undefined;
+  if (!project || animations.length === 0) return;
+
+  let currentStage = project.current_stage;
+  let status = project.status === "draft" ? "active" : project.status;
+  if (animationStatus !== "done") {
+    currentStage = "animation";
+    status = "active";
+  } else if (renderStatus !== "done") {
+    currentStage = "render";
+    status = "active";
+  } else {
+    currentStage = "render";
+    status = "done";
+  }
+  db.prepare(
+    "UPDATE projects SET current_stage = ?, status = ?, updated_at = datetime('now') WHERE id = ?",
+  ).run(currentStage, status, projectId);
+}
+
+export type AnimationActionResult = { ok: true } | { ok: false; error: string };
+
+function parseDuration(value: FormDataEntryValue | null): number | null {
+  const duration = Number(String(value ?? "").replace(",", "."));
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 120) return null;
+  return Math.round(duration * 100) / 100;
+}
+
+export async function addAnimationAction(
+  formData: FormData,
+): Promise<AnimationActionResult> {
+  const slug = String(formData.get("slug") ?? "");
+  const title = String(formData.get("title") ?? "").trim();
+  const prompt = String(formData.get("prompt") ?? "").trim();
+  const duration = parseDuration(formData.get("duration"));
+
+  if (!title) return { ok: false, error: "Judul animasi wajib diisi." };
+  if (!prompt) return { ok: false, error: "Prompt animasi wajib diisi." };
+  if (duration === null) {
+    return { ok: false, error: "Durasi harus antara 0.1 dan 120 detik." };
+  }
+
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  db.transaction(() => {
+    const next = db
+      .prepare(
+        "SELECT COALESCE(MAX(order_index), 0) + 1 AS next_order FROM animations WHERE project_id = ?",
+      )
+      .get(project.id) as { next_order: number };
+    const info = db
+      .prepare(
+        `INSERT INTO animations
+         (project_id, title, prompt, duration_seconds, order_index, status, render_status)
+         VALUES (?, ?, ?, ?, ?, 'idle', 'idle')`,
+      )
+      .run(project.id, title, prompt, duration, next.next_order);
+    const animationId = Number(info.lastInsertRowid);
+    logEvent(
+      project.id,
+      "animation",
+      "info",
+      `Animasi #${animationId} ditambahkan: ${title}.`,
+    );
+    syncAnimationStages(db, project.id);
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}
+
+export async function updateAnimationAction(
+  formData: FormData,
+): Promise<AnimationActionResult> {
+  const slug = String(formData.get("slug") ?? "");
+  const animationId = Number(formData.get("animation_id"));
+  const title = String(formData.get("title") ?? "").trim();
+  const prompt = String(formData.get("prompt") ?? "").trim();
+  const duration = parseDuration(formData.get("duration"));
+
+  if (!Number.isInteger(animationId) || animationId <= 0) {
+    return { ok: false, error: "Animasi tidak valid." };
+  }
+  if (!title) return { ok: false, error: "Judul animasi wajib diisi." };
+  if (!prompt) return { ok: false, error: "Prompt animasi wajib diisi." };
+  if (duration === null) {
+    return { ok: false, error: "Durasi harus antara 0.1 dan 120 detik." };
+  }
+
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const existing = db
+    .prepare("SELECT * FROM animations WHERE id = ? AND project_id = ?")
+    .get(animationId, project.id) as
+    | {
+        id: number;
+        title: string;
+        prompt: string;
+        duration_seconds: number;
+        status: string;
+        render_status: string;
+      }
+    | undefined;
+  if (!existing) return { ok: false, error: "Animasi tidak ditemukan." };
+
+  const changed =
+    existing.title !== title ||
+    existing.prompt !== prompt ||
+    Number(existing.duration_seconds) !== duration;
+  if (!changed) return { ok: true };
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE animations
+       SET title = ?, prompt = ?, duration_seconds = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(title, prompt, duration, animationId);
+
+    let invalidated = false;
+    if (existing.status === "done") {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'stale', completed_at = NULL, notes = ''
+         WHERE id = ?`,
+      ).run(animationId);
+      invalidated = true;
+    }
+    if (
+      ["done", "queued", "running"].includes(existing.render_status)
+    ) {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'stale', render_completed_at = NULL, render_notes = ''
+         WHERE id = ?`,
+      ).run(animationId);
+      invalidated = true;
+    }
+    logEvent(
+      project.id,
+      "animation",
+      invalidated ? "warn" : "info",
+      invalidated
+        ? `Animasi #${animationId} diubah setelah selesai. Animasi dan render ditandai perlu diulang.`
+        : `Animasi #${animationId} diperbarui.`,
+    );
+    syncAnimationStages(db, project.id);
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}
+
+export async function setAnimationStateAction(
+  formData: FormData,
+): Promise<AnimationActionResult> {
+  const slug = String(formData.get("slug") ?? "");
+  const animationId = Number(formData.get("animation_id"));
+  const job = String(formData.get("job") ?? "");
+  const action = String(formData.get("action") ?? "");
+
+  if (!Number.isInteger(animationId) || animationId <= 0) {
+    return { ok: false, error: "Animasi tidak valid." };
+  }
+  if (job !== "animation" && job !== "render") {
+    return { ok: false, error: "Jenis pekerjaan tidak valid." };
+  }
+  if (!["queue", "unqueue", "redo"].includes(action)) {
+    return { ok: false, error: "Aksi tidak valid." };
+  }
+
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const existing = db
+    .prepare("SELECT * FROM animations WHERE id = ? AND project_id = ?")
+    .get(animationId, project.id) as
+    | {
+        id: number;
+        title: string;
+        status: string;
+        render_status: string;
+      }
+    | undefined;
+  if (!existing) return { ok: false, error: "Animasi tidak ditemukan." };
+
+  const isRender = job === "render";
+  const status = isRender ? existing.render_status : existing.status;
+  const label = isRender
+    ? `Render animasi #${existing.id} (${existing.title})`
+    : `Animasi #${existing.id} (${existing.title})`;
+
+  if (action === "queue") {
+    if (status === "running") {
+      return { ok: false, error: "Masih dikerjakan dan tidak bisa diubah." };
+    }
+    if (status === "done") {
+      return {
+        ok: false,
+        error: "Sudah selesai. Gunakan menu Kerjakan ulang untuk mengulang.",
+      };
+    }
+  } else if (action === "unqueue") {
+    if (status === "running") {
+      return { ok: false, error: "Masih dikerjakan dan tidak bisa dibatalkan." };
+    }
+    if (status === "done") {
+      return { ok: false, error: "Sudah selesai." };
+    }
+  } else if (action === "redo") {
+    if (status !== "done") {
+      return { ok: false, error: "Hanya yang sudah selesai yang bisa dikerjakan ulang." };
+    }
+  }
+
+  db.transaction(() => {
+    if (isRender) {
+      if (action === "queue") {
+        db.prepare(
+          `UPDATE animations
+           SET render_status = 'queued', render_started_at = NULL,
+               render_completed_at = NULL, render_notes = '', updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        logEvent(project.id, "render", "info", `${label} ditandai siap dieksekusi.`);
+      } else if (action === "unqueue") {
+        db.prepare(
+          `UPDATE animations
+           SET render_status = 'idle', render_notes = '', updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        logEvent(project.id, "render", "info", `${label} dibatalkan dari antrean.`);
+      } else {
+        db.prepare(
+          `UPDATE animations
+           SET render_status = 'stale', render_completed_at = NULL,
+               render_notes = '', updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        logEvent(project.id, "render", "info", `${label} ditandai perlu dikerjakan ulang.`);
+      }
+    } else {
+      if (action === "queue") {
+        db.prepare(
+          `UPDATE animations
+           SET status = 'queued', started_at = NULL, completed_at = NULL,
+               notes = '', updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        logEvent(project.id, "animation", "info", `${label} ditandai siap dieksekusi.`);
+      } else if (action === "unqueue") {
+        db.prepare(
+          `UPDATE animations
+           SET status = 'idle', notes = '', updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        logEvent(project.id, "animation", "info", `${label} dibatalkan dari antrean.`);
+      } else {
+        db.prepare(
+          `UPDATE animations
+           SET status = 'stale', completed_at = NULL, notes = '',
+               updated_at = datetime('now')
+           WHERE id = ?`,
+        ).run(animationId);
+        const invalidated = db
+          .prepare(
+            `UPDATE animations
+             SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+                 updated_at = datetime('now')
+             WHERE id = ? AND render_status IN ('done', 'queued', 'running')`,
+          )
+          .run(animationId).changes;
+        logEvent(project.id, "animation", "info", `${label} ditandai perlu dikerjakan ulang.`);
+        if (invalidated > 0) {
+          logEvent(
+            project.id,
+            "render",
+            "warn",
+            `Render animasi #${animationId} ditandai perlu diulang karena animasi diulang.`,
+          );
+        }
+      }
+    }
+    syncAnimationStages(db, project.id);
   })();
   revalidateProject(slug);
   return { ok: true };

@@ -21,7 +21,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
   const detail = getProjectDetail(slug);
   if (!detail) notFound();
 
-  const { project, stages, artifacts, events } = detail;
+  const { project, stages, animations, artifacts, events } = detail;
   const currentLabel = isStageSlug(project.current_stage)
     ? STAGE_BY_SLUG[project.current_stage].title
     : project.current_stage;
@@ -98,6 +98,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
                 slug={slug}
                 stage={selectedStage}
                 definition={STAGE_BY_SLUG[selectedStage.stage]}
+                animations={animations}
                 artifacts={selectedArtifacts}
                 prereqMet={selectedPrereqMet}
               />

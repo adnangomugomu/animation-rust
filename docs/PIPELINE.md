@@ -66,8 +66,8 @@ reference -> modeling -> texture -> rigging -> animation -> render
 | 2 | `modeling` | Bentuk, proporsi, bagian, fitur, skala | MCP `sculta` | `model.glb` (+ `.stl`/`.step` bila perlu) |
 | 3 | `texture` | Material, warna, UV, kerapian mesh, target LOD | MCP `hullyeah` | `textured.glb` + map `normal/ao/orm/albedo` PNG |
 | 4 | `rigging` | Struktur tulang, sendi, skinning, batasan gerak | MCP `bonedry` | `rigged.glb` |
-| 5 | `animation` | Deskripsi gerakan, durasi, loop, jumlah frame | MCP `bonedry` | `animated.glb` + `contact_sheet.png` (8 frame) |
-| 6 | `render` | Sudut kamera, cahaya, lingkungan, engine, resolusi | MCP `jolteon` + **Av1an + rav1e** (+ `ffmpeg`) | still `preview.png`, `contact_sheet.png`/turnaround, `final.webm` (AV1) |
+| 5 | `animation` | Banyak skenario animasi: judul, prompt gerakan, durasi (detik) | MCP `bonedry` | per animasi `anim-<id>/animated.glb` + `anim-<id>/contact_sheet.png` |
+| 6 | `render` | Prompt setting render (kamera, cahaya, engine, resolusi) + dirender per skenario animasi | MCP `jolteon` + **Av1an + rav1e** (+ `ffmpeg`) | per animasi `anim-<id>/preview.png` + `anim-<id>/final.webm` (AV1); legacy `final.webm`/turnaround tetap didukung |
 
 Aturan antar-tahap:
 
@@ -93,11 +93,14 @@ public/projects/<slug>/
   03-texture/orm.png
   03-texture/ao.png
   04-rigging/rigged.glb
-  05-animation/animated.glb
-  05-animation/contact_sheet.png
-  06-render/preview.png
-  06-render/turnaround.png
-  06-render/final.webm
+  05-animation/anim-1/animated.glb
+  05-animation/anim-1/contact_sheet.png
+  05-animation/anim-2/animated.glb
+  05-animation/anim-2/contact_sheet.png
+  06-render/anim-1/preview.png
+  06-render/anim-1/final.webm
+  06-render/anim-2/preview.png
+  06-render/anim-2/final.webm
 ```
 
 ## 4. Skema Database (SQLite)
@@ -198,6 +201,13 @@ Status yang dipakai:
   - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
     model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
     daftar artefak dengan link unduh.
+  - Tahap **Animasi**: daftar skenario animasi (judul, durasi detik, prompt
+    gerakan) dengan tombol Tambah animasi, menu tiga titik (Edit animasi /
+    Kerjakan ulang), switch siap eksekusi per animasi, tombol salin prompt
+    OpenCode, catatan, dan galeri hasil per animasi.
+  - Tahap **Render**: editor prompt setting render + daftar "Render per
+    animasi" dengan switch siap render per animasi (terkunci sampai animasinya
+    selesai), catatan render, dan video/preview per animasi.
   - Riwayat `events`.
 - `/projects/[slug]/stage/[stage]` (opsional) — tampilan fokus satu tahap
   (prompt + hasil + checklist prasyarat).
@@ -219,10 +229,28 @@ npm run pipeline -- next <slug>                    # stage queued/stale berikutn
 npm run pipeline -- claim <slug> <stage>           # set status running, started_at
 npm run pipeline -- complete <slug> <stage> --notes "..."
 npm run pipeline -- fail <slug> <stage> --notes "..."
-npm run pipeline -- artifact <slug> <stage> --kind glb --label "Model GLB" --path projects/<slug>/02-modeling/model.glb --meta '{"engine":"sculta"}'
+npm run pipeline -- artifact <slug> <stage> --kind glb --label "Model GLB" --path projects/<slug>/02-modeling/model.glb --meta '{"engine":"sculta"}' [--animation <id>]
 npm run pipeline -- log <slug> <stage> --level success --message "..."
+npm run pipeline -- animation-add <slug> --title "Anak Melompat" --duration 4 --prompt "..."
+npm run pipeline -- animation-update <slug> <animationId> [--title ... --duration ... --prompt ...]
+npm run pipeline -- animation-claim <slug> <animationId>
+npm run pipeline -- animation-complete <slug> <animationId> --notes "..."
+npm run pipeline -- animation-fail <slug> <animationId> --notes "..."
+npm run pipeline -- render-claim <slug> <animationId>
+npm run pipeline -- render-complete <slug> <animationId> --notes "..."
+npm run pipeline -- render-fail <slug> <animationId> --notes "..."
+npm run pipeline -- encode <slug> --frames <dir> --output <video.webm> --animation <animationId>
 npm run pipeline -- delete <slug> --force     # hapus projek + folder public/projects/<slug> paksa
 ```
+
+Tabel `animations` (migrasi `002_animations.sql`) menyimpan skenario animasi per
+projek: `title`, `prompt`, `duration_seconds`, `order_index`, status eksekusi
+animasi (`status`, `notes`, `started_at`, `completed_at`), dan status render
+per animasi (`render_status`, `render_notes`, `render_started_at`,
+`render_completed_at`). Kolom `artifacts.animation_id` menautkan hasil ke
+skenario animasi. Status tahap `animation`/`render` adalah agregat dari semua
+skenario (mis. semua `done` -> tahap `done`). `next` juga mengembalikan
+`animations`, `pending_animations`, dan `pending_renders`.
 
 Menghapus projek dari website maupun CLI wajib menghapus permanen seluruh file di
 `public/projects/<slug>/` (termasuk file read-only), bukan hanya baris database.
@@ -296,16 +324,22 @@ rollback`), dan jangan tandai tahap selesai.
 - `rigging`: di `tools.bonedry.eval`, muat mesh
   (eq. `load(".../textured.glb")` / `--in`), definisikan rig/skin,
   `strict:true`, export ke `04-rigging/rigged.glb`. Cek `bonedry.inspect()`.
-- `animation`: di `tools.bonedry.eval`, muat `rigged.glb` (atau rig hasil
-  rigging), buat clip sesuai prompt gerakan, export `05-animation/animated.glb`
-  dan `contact_sheet.png` (8 frame) + telemetry bila relevan. Cek `inspect()`.
-- `render`: di `tools.jolteon.eval`, `load_path` = `animated.glb`, susun
-  kamera/lampu/material/env sesuai prompt, engine `fast`/`realtime`/`pt`,
-  render still (`preview.png`) dan frame animasi (loop frame via eval/export
-  PNG). Susun frame menjadi video antara (FFV1) dengan `ffmpeg`, lalu encode
-  AV1 memakai `npm run pipeline -- encode <slug>` (Av1an + rav1e) menjadi
-  `06-render/final.webm`. Boleh export `turnaround.png`/`sheet:"turn6"` untuk
-  verifikasi. Cek `jolteon.inspect()`.
+- `animation`: tahap ini berisi **banyak skenario animasi** (tabel `animations`;
+  pengguna menambah/mengedit lewat kartu "Skenario animasi"). Setiap skenario
+  punya switch sendiri; saat switch hijau, agent membaca `project`/`next`,
+  menjalankan `animation-claim <slug> <id>`, memakai `tools.bonedry.eval` untuk
+  membuat clip sesuai `title`, `prompt`, dan `duration_seconds` (24 fps), lalu
+  export ke `05-animation/anim-<id>/animated.glb` + `contact_sheet.png`, catat
+  artefak dengan `--animation <id>`, dan `animation-complete <slug> <id>`.
+- `render`: prompt tahap `render` berisi setting kamera/lampu/engine/resolusi.
+  Render dilakukan **per skenario animasi**: agent membaca `pending_renders`,
+  `render-claim <slug> <id>`, memuat `05-animation/anim-<id>/animated.glb` di
+  `tools.jolteon.eval`, merender frame sesuai durasi animasi
+  (`duration_seconds`), encode Av1an + rav1e ke
+  `06-render/anim-<id>/final.webm` (pakai `encode ... --animation <id>`),
+  catat `preview.png` dengan `--animation <id>`, lalu
+  `render-complete <slug> <id>`. Artefak `animation_id IS NULL` tetap
+  ditampilkan sebagai hasil lama/umum.
 
   Contoh encode:
 

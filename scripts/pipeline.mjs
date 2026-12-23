@@ -186,10 +186,68 @@ function projectDetail(db, slug) {
   const artifacts = db
     .prepare("SELECT * FROM artifacts WHERE project_id = ? ORDER BY stage ASC, id ASC")
     .all(project.id);
+  const animations = db
+    .prepare("SELECT * FROM animations WHERE project_id = ? ORDER BY order_index ASC, id ASC")
+    .all(project.id);
   const events = db
     .prepare("SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT 50")
     .all(project.id);
-  return { project, stages, artifacts, events };
+  return { project, stages, animations, artifacts, events };
+}
+
+function aggregateAnimationsStatus(values) {
+  if (values.length === 0) return "idle";
+  if (values.some((value) => value === "running")) return "running";
+  if (values.some((value) => value === "queued")) return "queued";
+  if (values.some((value) => value === "stale")) return "stale";
+  if (values.some((value) => value === "failed")) return "failed";
+  if (values.every((value) => value === "done")) return "done";
+  return "idle";
+}
+
+function syncAggregateStage(db, projectId) {
+  const animations = db
+    .prepare("SELECT status, render_status FROM animations WHERE project_id = ? ORDER BY order_index ASC, id ASC")
+    .all(projectId);
+  const animationStatus = aggregateAnimationsStatus(animations.map((row) => row.status));
+  const renderStatus = aggregateAnimationsStatus(animations.map((row) => row.render_status));
+  const updateStage = db.prepare(
+    `UPDATE stages
+     SET status = ?,
+         completed_at = CASE WHEN ? = 'done' THEN COALESCE(completed_at, datetime('now')) ELSE NULL END,
+         updated_at = datetime('now')
+     WHERE project_id = ? AND stage = ?`,
+  );
+  updateStage.run(animationStatus, animationStatus, projectId, "animation");
+  updateStage.run(renderStatus, renderStatus, projectId, "render");
+  if (animations.length === 0) return;
+  const project = db.prepare("SELECT current_stage, status FROM projects WHERE id = ?").get(projectId);
+  if (!project) return;
+  let currentStage = project.current_stage;
+  let status = project.status === "draft" ? "active" : project.status;
+  if (animationStatus !== "done") {
+    currentStage = "animation";
+    status = "active";
+  } else if (renderStatus !== "done") {
+    currentStage = "render";
+    status = "active";
+  } else {
+    currentStage = "render";
+    status = "done";
+  }
+  db.prepare(
+    "UPDATE projects SET current_stage = ?, status = ?, updated_at = datetime('now') WHERE id = ?",
+  ).run(currentStage, status, projectId);
+}
+
+function requireAnimation(db, project, idValue) {
+  const id = Number(idValue);
+  if (!Number.isInteger(id) || id <= 0) fail("ID animasi tidak valid.");
+  const animation = db
+    .prepare("SELECT * FROM animations WHERE id = ? AND project_id = ?")
+    .get(id, project.id);
+  if (!animation) fail(`Animasi #${idValue} tidak ditemukan.`);
+  return animation;
 }
 
 function requireStage(db, project, stage) {
@@ -219,11 +277,19 @@ if (!command || flags.help) {
           "claim <slug> <stage>",
           "complete <slug> <stage> --notes <text>",
           "fail <slug> <stage> --notes <text>",
-          "artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>]",
+          "artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>] [--animation <id>]",
           "log <slug> <stage> --level <level> --message <text>",
           "create --name <name> [--slug <slug>] [--description <text>] [--style <text>] [--prompts <json>]",
+          "animation-add <slug> --title <text> --duration <detik> --prompt <text>",
+          "animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>]",
+          "animation-claim <slug> <animationId>",
+          "animation-complete <slug> <animationId> --notes <text>",
+          "animation-fail <slug> <animationId> --notes <text>",
+          "render-claim <slug> <animationId>",
+          "render-complete <slug> <animationId> --notes <text>",
+          "render-fail <slug> <animationId> --notes <text>",
           "delete <slug> --force",
-          "encode <slug> (--input <video> | --frames <dir> [--pattern %04d.png] [--fps 24]) --output <video> [--encoder rav1e] [--video-params <args>] [--workers N] [--label <text>]",
+          "encode <slug> (--input <video> | --frames <dir> [--pattern %04d.png] [--fps 24]) --output <video> [--encoder rav1e] [--video-params <args>] [--workers N] [--label <text>] [--animation <id>]",
         ],
       },
       null,
@@ -256,9 +322,21 @@ if (command === "list") {
   let reason = "Tidak ada tahap berstatus queued atau stale dengan prompt.";
   for (const stage of stages) {
     if (!["queued", "stale"].includes(stage.status)) continue;
-    if (!stage.prompt || !stage.prompt.trim()) {
+    const isMultiStage = stage.stage === "animation" || stage.stage === "render";
+    if (!isMultiStage && (!stage.prompt || !stage.prompt.trim())) {
       reason = `Tahap ${stage.stage} tidak memiliki prompt.`;
       break;
+    }
+    if (stage.stage === "animation" || stage.stage === "render") {
+      const jobs = detail.animations.filter((animation) =>
+        stage.stage === "animation"
+          ? ["queued", "stale"].includes(animation.status)
+          : ["queued", "stale"].includes(animation.render_status),
+      );
+      if (jobs.length === 0) {
+        reason = `Tahap ${stage.stage} tidak memiliki animasi yang siap dieksekusi.`;
+        break;
+      }
     }
     const prereq = stages.filter((s) => s.order_index < stage.order_index);
     const notDone = prereq.find((s) => s.status !== "done");
@@ -269,8 +347,25 @@ if (command === "list") {
     found = stage;
     break;
   }
+  const pendingAnimations = detail.animations.filter(
+    (animation) => ["queued", "stale"].includes(animation.status) && animation.prompt?.trim(),
+  );
+  const pendingRenders = detail.animations.filter((animation) =>
+    ["queued", "stale"].includes(animation.render_status),
+  );
   console.log(
-    JSON.stringify({ stage: found, project: detail.project, reason: found ? null : reason }, null, 2),
+    JSON.stringify(
+      {
+        stage: found,
+        project: detail.project,
+        reason: found ? null : reason,
+        animations: detail.animations,
+        pending_animations: pendingAnimations,
+        pending_renders: pendingRenders,
+      },
+      null,
+      2,
+    ),
   );
 } else if (command === "claim") {
   const [, slug, stageName] = positional;
@@ -379,12 +474,24 @@ if (command === "list") {
       fail("Opsi --meta bukan JSON yang valid.");
     }
   }
+  let animationId = null;
+  if (flags.animation !== undefined) {
+    const parsed = Number(flags.animation);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      fail("Opsi --animation harus berupa ID animasi yang valid.");
+    }
+    const animation = db
+      .prepare("SELECT id FROM animations WHERE id = ? AND project_id = ?")
+      .get(parsed, project.id);
+    if (!animation) fail(`Animasi #${flags.animation} tidak ditemukan.`);
+    animationId = parsed;
+  }
   const info = db
     .prepare(
-      `INSERT INTO artifacts (project_id, stage, kind, label, path, meta)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO artifacts (project_id, stage, animation_id, kind, label, path, meta)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(project.id, stageName, kind, label, normalized, meta);
+    .run(project.id, stageName, animationId, kind, label, normalized, meta);
   const artifact = db
     .prepare("SELECT * FROM artifacts WHERE id = ?")
     .get(Number(info.lastInsertRowid));
@@ -451,6 +558,190 @@ if (command === "list") {
   })();
   console.log(JSON.stringify(projectDetail(db, slug), null, 2));
   void projectId;
+} else if (command === "animation-add") {
+  const slug = positional[1];
+  if (!slug) {
+    fail("Pemakaian: animation-add <slug> --title <text> --duration <detik> --prompt <text>");
+  }
+  const project = getProject(db, slug);
+  const title = typeof flags.title === "string" ? flags.title.trim() : "";
+  const prompt = typeof flags.prompt === "string" ? flags.prompt.trim() : "";
+  const duration = Number(String(flags.duration ?? "").replace(",", "."));
+  if (!title) fail("Opsi --title wajib diisi.");
+  if (!prompt) fail("Opsi --prompt wajib diisi.");
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 120) {
+    fail("Opsi --duration harus antara 0.1 dan 120.");
+  }
+  let animationId = null;
+  db.transaction(() => {
+    const next = db
+      .prepare("SELECT COALESCE(MAX(order_index), 0) + 1 AS next_order FROM animations WHERE project_id = ?")
+      .get(project.id);
+    const info = db
+      .prepare(
+        `INSERT INTO animations
+         (project_id, title, prompt, duration_seconds, order_index, status, render_status)
+         VALUES (?, ?, ?, ?, ?, 'idle', 'idle')`,
+      )
+      .run(project.id, title, prompt, duration, next.next_order);
+    animationId = Number(info.lastInsertRowid);
+    logEvent(db, project.id, "animation", "info", `Animasi #${animationId} ditambahkan: ${title}.`);
+    syncAggregateStage(db, project.id);
+  })();
+  console.log(
+    JSON.stringify(
+      {
+        animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(animationId),
+        project: projectDetail(db, slug),
+      },
+      null,
+      2,
+    ),
+  );
+} else if (command === "animation-update") {
+  const [, slug, animationIdRaw] = positional;
+  if (!slug || !animationIdRaw) {
+    fail("Pemakaian: animation-update <slug> <animationId> [--title <text>] [--duration <detik>] [--prompt <text>]");
+  }
+  const project = getProject(db, slug);
+  const existing = requireAnimation(db, project, animationIdRaw);
+  const title = typeof flags.title === "string" ? flags.title.trim() : existing.title;
+  const prompt = typeof flags.prompt === "string" ? flags.prompt.trim() : existing.prompt;
+  const duration = flags.duration !== undefined
+    ? Number(String(flags.duration).replace(",", "."))
+    : Number(existing.duration_seconds);
+  if (!title) fail("Judul animasi tidak boleh kosong.");
+  if (!prompt) fail("Prompt animasi tidak boleh kosong.");
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 120) {
+    fail("Durasi harus antara 0.1 dan 120.");
+  }
+  const changed =
+    existing.title !== title ||
+    existing.prompt !== prompt ||
+    Number(existing.duration_seconds) !== duration;
+  if (changed) {
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE animations SET title = ?, prompt = ?, duration_seconds = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(title, prompt, duration, existing.id);
+      if (existing.status === "done") {
+        db.prepare(
+          "UPDATE animations SET status = 'stale', completed_at = NULL, notes = '' WHERE id = ?",
+        ).run(existing.id);
+      }
+      if (["done", "queued", "running"].includes(existing.render_status)) {
+        db.prepare(
+          "UPDATE animations SET render_status = 'stale', render_completed_at = NULL, render_notes = '' WHERE id = ?",
+        ).run(existing.id);
+      }
+      logEvent(db, project.id, "animation", "info", `Animasi #${existing.id} diperbarui.`);
+      syncAggregateStage(db, project.id);
+    })();
+  }
+  console.log(
+    JSON.stringify(
+      {
+        animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(existing.id),
+        project: projectDetail(db, slug),
+      },
+      null,
+      2,
+    ),
+  );
+} else if (
+  command === "animation-claim" ||
+  command === "animation-complete" ||
+  command === "animation-fail"
+) {
+  const [, slug, animationIdRaw] = positional;
+  if (!slug || !animationIdRaw) {
+    fail(`Pemakaian: ${command} <slug> <animationId> ${command === "animation-claim" ? "" : "--notes <text>"}`);
+  }
+  const project = getProject(db, slug);
+  const animation = requireAnimation(db, project, animationIdRaw);
+  const notes = typeof flags.notes === "string" ? flags.notes : "";
+  db.transaction(() => {
+    if (command === "animation-claim") {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(animation.id);
+      logEvent(db, project.id, "animation", "info", `Mulai eksekusi animasi #${animation.id} (${animation.title}).`);
+    } else if (command === "animation-complete") {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'done', completed_at = datetime('now'), notes = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(notes, animation.id);
+      logEvent(db, project.id, "animation", "success", `Animasi #${animation.id} (${animation.title}) selesai${notes ? `: ${notes}` : "."}`);
+    } else {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'failed', completed_at = NULL, notes = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(notes, animation.id);
+      logEvent(db, project.id, "animation", "error", `Animasi #${animation.id} (${animation.title}) gagal: ${notes || "tanpa keterangan"}`);
+    }
+    syncAggregateStage(db, project.id);
+  })();
+  console.log(
+    JSON.stringify(
+      {
+        animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(animation.id),
+        project: projectDetail(db, slug),
+      },
+      null,
+      2,
+    ),
+  );
+} else if (
+  command === "render-claim" ||
+  command === "render-complete" ||
+  command === "render-fail"
+) {
+  const [, slug, animationIdRaw] = positional;
+  if (!slug || !animationIdRaw) {
+    fail(`Pemakaian: ${command} <slug> <animationId> ${command === "render-claim" ? "" : "--notes <text>"}`);
+  }
+  const project = getProject(db, slug);
+  const animation = requireAnimation(db, project, animationIdRaw);
+  const notes = typeof flags.notes === "string" ? flags.notes : "";
+  db.transaction(() => {
+    if (command === "render-claim") {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'running', render_started_at = datetime('now'), render_completed_at = NULL, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(animation.id);
+      logEvent(db, project.id, "render", "info", `Mulai render animasi #${animation.id} (${animation.title}).`);
+    } else if (command === "render-complete") {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'done', render_completed_at = datetime('now'), render_notes = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(notes, animation.id);
+      logEvent(db, project.id, "render", "success", `Render animasi #${animation.id} (${animation.title}) selesai${notes ? `: ${notes}` : "."}`);
+    } else {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'failed', render_completed_at = NULL, render_notes = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(notes, animation.id);
+      logEvent(db, project.id, "render", "error", `Render animasi #${animation.id} (${animation.title}) gagal: ${notes || "tanpa keterangan"}`);
+    }
+    syncAggregateStage(db, project.id);
+  })();
+  console.log(
+    JSON.stringify(
+      {
+        animation: db.prepare("SELECT * FROM animations WHERE id = ?").get(animation.id),
+        project: projectDetail(db, slug),
+      },
+      null,
+      2,
+    ),
+  );
 } else if (command === "encode") {
   const slug = positional[1];
   if (!slug) {
@@ -466,6 +757,18 @@ if (command === "list") {
   const concat = typeof flags.concat === "string" ? flags.concat : "ffmpeg";
   const workers = flags.workers !== undefined ? String(flags.workers) : null;
   const label = typeof flags.label === "string" ? flags.label : "Video final";
+  let animationId = null;
+  if (flags.animation !== undefined) {
+    const parsed = Number(flags.animation);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      fail("Opsi --animation harus berupa ID animasi yang valid.");
+    }
+    const animation = db
+      .prepare("SELECT id FROM animations WHERE id = ? AND project_id = ?")
+      .get(parsed, project.id);
+    if (!animation) fail(`Animasi #${flags.animation} tidak ditemukan.`);
+    animationId = parsed;
+  }
 
   let inputFsPath = null;
   let intermediate = null;
@@ -553,10 +856,10 @@ if (command === "list") {
     });
     const info = db
       .prepare(
-        `INSERT INTO artifacts (project_id, stage, kind, label, path, meta)
-         VALUES (?, 'render', 'video', ?, ?, ?)`,
+        `INSERT INTO artifacts (project_id, stage, animation_id, kind, label, path, meta)
+         VALUES (?, 'render', ?, 'video', ?, ?, ?)`,
       )
-      .run(project.id, label, output.dbPath, meta);
+      .run(project.id, animationId, label, output.dbPath, meta);
     db.prepare(
       "UPDATE projects SET updated_at = datetime('now'), status = 'active' WHERE id = ?",
     ).run(project.id);
