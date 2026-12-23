@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { createProjectAction, type FormState } from "@/lib/actions";
+import { slugify } from "@/lib/stages";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -21,6 +22,19 @@ const initialState: FormState = {};
 
 export default function CreateProjectForm() {
   const [state, formAction] = useActionState(createProjectAction, initialState);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
+
+  function handleNameChange(value: string) {
+    setName(value);
+    if (!slugEdited) setSlug(slugify(value));
+  }
+
+  function handleSlugChange(value: string) {
+    setSlug(value);
+    setSlugEdited(value.trim().length > 0);
+  }
 
   return (
     <form action={formAction} className="space-y-5">
@@ -43,6 +57,8 @@ export default function CreateProjectForm() {
           type="text"
           required
           maxLength={100}
+          value={name}
+          onChange={(event) => handleNameChange(event.target.value)}
           placeholder="Contoh: Robot Kecil"
           className="w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm outline-none focus:border-brand"
         />
@@ -56,12 +72,13 @@ export default function CreateProjectForm() {
           id="slug"
           name="slug"
           type="text"
+          value={slug}
+          onChange={(event) => handleSlugChange(event.target.value)}
           placeholder="otomatis-dari-nama"
           className="w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm outline-none focus:border-brand"
         />
         <p className="text-xs text-muted">
-          Dipakai pada URL dan folder hasil. Biarkan kosong untuk dibuat dari nama
-          projek.
+          Terisi otomatis dari nama projek. Bisa diubah manual sebelum dibuat.
         </p>
       </div>
 
