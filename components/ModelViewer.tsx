@@ -12,9 +12,11 @@ type ViewerApi = {
 export default function ModelViewer({
   url,
   heightClass = "h-[320px]",
+  clip = null,
 }: {
   url: string;
   heightClass?: string;
+  clip?: string | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<ViewerApi | null>(null);
@@ -22,6 +24,7 @@ export default function ModelViewer({
   const [playing, setPlaying] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [animated, setAnimated] = useState(false);
 
   useEffect(() => {
     playingRef.current = playing;
@@ -93,6 +96,8 @@ export default function ModelViewer({
         controls.autoRotate = true;
         controls.autoRotateSpeed = 1.4;
 
+        let mixer: { update: (delta: number) => void } | null = null;
+
         const loader = new GLTFLoader();
         loader.load(
           url,
@@ -100,6 +105,20 @@ export default function ModelViewer({
             if (disposed) return;
             const model = gltf.scene;
             scene.add(model);
+
+            const clips = gltf.animations ?? [];
+            if (clips.length > 0) {
+              const chosen = clip
+                ? (clips.find((item) => item.name === clip) ?? clips[0])
+                : clips[0];
+              const animationMixer = new THREE.AnimationMixer(model);
+              const action = animationMixer.clipAction(chosen);
+              action.setLoop(THREE.LoopRepeat, Infinity);
+              action.play();
+              mixer = animationMixer;
+              controls.autoRotate = false;
+              setAnimated(true);
+            }
 
             const box = new THREE.Box3().setFromObject(model);
             const size = box.getSize(new THREE.Vector3());
@@ -130,24 +149,28 @@ export default function ModelViewer({
           },
         );
 
+        const clock = new THREE.Clock(false);
         let frameId = 0;
         let running = false;
-        const renderFrame = () => {
+        const renderFrame = (delta = 0) => {
+          if (mixer) mixer.update(Math.min(delta, 0.1));
           controls.update();
           renderer.render(scene, camera);
         };
         const loop = () => {
           if (!running) return;
-          renderFrame();
+          renderFrame(clock.getDelta());
           frameId = requestAnimationFrame(loop);
         };
         const start = () => {
           if (running || disposed) return;
           running = true;
+          clock.start();
           loop();
         };
         const stop = () => {
           running = false;
+          clock.stop();
           if (frameId) {
             cancelAnimationFrame(frameId);
             frameId = 0;
@@ -212,7 +235,7 @@ export default function ModelViewer({
       disposed = true;
       cleanup();
     };
-  }, [url]);
+  }, [url, clip]);
 
   return (
     <div
@@ -222,11 +245,23 @@ export default function ModelViewer({
       <button
         type="button"
         onClick={() => setPlaying((value) => !value)}
-        aria-label={playing ? "Jeda animasi 3D" : "Putar animasi 3D"}
+        aria-label={
+          playing
+            ? animated
+              ? "Jeda animasi 3D"
+              : "Jeda rotasi 3D"
+            : animated
+              ? "Putar animasi 3D"
+              : "Putar rotasi 3D"
+        }
         title={
           playing
-            ? "Jeda render agar hemat CPU"
-            : "Lanjutkan rotasi dan render 3D"
+            ? animated
+              ? "Jeda gerakan animasi"
+              : "Jeda render agar hemat CPU"
+            : animated
+              ? "Putar gerakan animasi"
+              : "Lanjutkan rotasi dan render 3D"
         }
         className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:bg-elevated"
       >

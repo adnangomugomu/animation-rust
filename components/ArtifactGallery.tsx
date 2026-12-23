@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ArtifactRow } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 import {
+  artifactClip,
   isGlbArtifact,
   isImageArtifact,
   isVideoArtifact,
