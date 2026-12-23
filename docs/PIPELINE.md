@@ -399,6 +399,8 @@ Setelah UI dibuat/diubah atau setelah pipeline menghasilkan aset:
 3. Simpan screenshot verifikasi di `artifacts/qa/` (bukan di dalam DB
    `artifacts` projek kecuali diminta) dan laporkan path-nya.
 4. Jangan mengklaim UI selesai tanpa bukti screenshot 1080p.
+5. Setelah tugas selesai, wajib menutup semua browser/tab Playwright yang dibuka
+   (`browser_close`).
 
 Gunakan Playwright MCP (`tools.playwright.*`) untuk QA; jangan menambah
 Playwright sebagai dependency aplikasi kecuali diperlukan.
