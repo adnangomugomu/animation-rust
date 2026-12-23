@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "./db";
+import { forceRemoveProjectDir } from "./project-fs";
 import { STAGES, isStageSlug, slugify, type StageSlug } from "./stages";
 
 export type FormState = { error?: string };
@@ -67,6 +68,21 @@ export async function createProjectAction(
   create();
   revalidatePath("/");
   redirect(`/projects/${slug}`);
+}
+
+export async function deleteProjectAction(formData: FormData): Promise<void> {
+  const slug = String(formData.get("slug") ?? "");
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id, slug FROM projects WHERE slug = ?")
+    .get(slug) as { id: number; slug: string } | undefined;
+  if (!project) redirect("/");
+
+  forceRemoveProjectDir(project.slug);
+  db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+
+  revalidatePath("/");
+  redirect("/");
 }
 
 function revalidateProject(slug: string) {

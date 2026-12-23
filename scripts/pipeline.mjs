@@ -118,6 +118,36 @@ function getProject(db, slug) {
   return project;
 }
 
+function makeWritable(target) {
+  const stat = fs.lstatSync(target);
+  if (stat.isDirectory()) {
+    fs.chmodSync(target, 0o700);
+    for (const entry of fs.readdirSync(target)) {
+      makeWritable(path.join(target, entry));
+    }
+  } else if (!stat.isSymbolicLink()) {
+    fs.chmodSync(target, 0o600);
+  }
+}
+
+function forceRemoveProjectDir(slug) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("Slug projek tidak valid.");
+  const base = path.resolve(root, "public", "projects");
+  const dir = path.resolve(base, slug);
+  if (!dir.startsWith(base + path.sep)) {
+    fail("Path projek keluar dari folder public/projects.");
+  }
+  if (!fs.existsSync(dir)) return false;
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    makeWritable(dir);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+  if (fs.existsSync(dir)) fail("Gagal menghapus folder projek.");
+  return true;
+}
+
 function logEvent(db, projectId, stage, level, message) {
   db.prepare(
     "INSERT INTO events (project_id, stage, level, message) VALUES (?, ?, ?, ?)",
@@ -168,6 +198,7 @@ if (!command || flags.help) {
           "artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>]",
           "log <slug> <stage> --level <level> --message <text>",
           "create --name <name> [--slug <slug>] [--description <text>] [--style <text>] [--prompts <json>]",
+          "delete <slug> --force",
         ],
       },
       null,
@@ -395,6 +426,24 @@ if (command === "list") {
   })();
   console.log(JSON.stringify(projectDetail(db, slug), null, 2));
   void projectId;
+} else if (command === "delete") {
+  const slug = positional[1];
+  if (!slug) fail("Pemakaian: delete <slug> --force");
+  if (flags.force !== true) fail("Hapus projek butuh flag --force.");
+  const project = getProject(db, slug);
+  const removed = forceRemoveProjectDir(project.slug);
+  db.prepare("DELETE FROM projects WHERE id = ?").run(project.id);
+  console.log(
+    JSON.stringify(
+      {
+        deleted: project.slug,
+        files_removed: removed,
+        path: `public/projects/${project.slug}`,
+      },
+      null,
+      2,
+    ),
+  );
 } else {
   fail(`Perintah "${command}" tidak dikenal. Jalankan tanpa argumen untuk bantuan.`);
 }

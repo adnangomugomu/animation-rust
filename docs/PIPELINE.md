@@ -202,7 +202,13 @@ npm run pipeline -- complete <slug> <stage> --notes "..."
 npm run pipeline -- fail <slug> <stage> --notes "..."
 npm run pipeline -- artifact <slug> <stage> --kind glb --label "Model GLB" --path projects/<slug>/02-modeling/model.glb --meta '{"engine":"sculta"}'
 npm run pipeline -- log <slug> <stage> --level success --message "..."
+npm run pipeline -- delete <slug> --force     # hapus projek + folder public/projects/<slug> paksa
 ```
+
+Menghapus projek dari website maupun CLI wajib menghapus permanen seluruh file di
+`public/projects/<slug>/` (termasuk file read-only), bukan hanya baris database.
+Path divalidasi agar tetap di dalam `public/projects/` dan symlink tidak
+mengikuti target di luar folder projek.
 
 Semua perintah mencetak JSON. Tambahkan `"pipeline": "node scripts/pipeline.mjs"`
 di `package.json`.

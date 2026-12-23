@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import StageCard from "@/components/StageCard";
 import StageStepper from "@/components/StageStepper";
 import EventList from "@/components/EventList";
+import DeleteProjectButton from "@/components/DeleteProjectButton";
 import { ProjectStatusBadge } from "@/components/StatusBadge";
 import { getProjectDetail } from "@/lib/queries";
 import { STAGE_BY_SLUG, isStageSlug } from "@/lib/stages";
@@ -114,6 +115,17 @@ export default async function ProjectPage({ params }: PageProps) {
                 </dd>
               </div>
             </dl>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5">
+            <h2 className="text-sm font-semibold">Hapus projek</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Menghapus projek juga menghapus paksa seluruh file hasil di
+              foldernya.
+            </p>
+            <div className="mt-3">
+              <DeleteProjectButton slug={project.slug} name={project.name} />
+            </div>
           </section>
 
           <section className="rounded-2xl border border-line bg-surface p-5">
