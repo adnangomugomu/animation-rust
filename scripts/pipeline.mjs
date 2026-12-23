@@ -149,6 +149,75 @@ function forceRemoveProjectDir(slug) {
   return true;
 }
 
+const STAGE_OUTPUT_FOLDERS = {
+  modeling: "02-modeling",
+  texture: "03-texture",
+  rigging: "04-rigging",
+  animation: "05-animation",
+  render: "06-render",
+};
+
+function forceRemoveProjectSubdir(slug, relativePath) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("Slug projek tidak valid.");
+  const base = path.resolve(root, "public", "projects", slug);
+  const target = path.resolve(base, relativePath);
+  if (!target.startsWith(base + path.sep)) {
+    fail("Path keluar dari folder projek.");
+  }
+  if (!fs.existsSync(target)) return false;
+  try {
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    makeWritable(target);
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  }
+  return true;
+}
+
+function clearStageOutputs(db, project, stage) {
+  const folder = STAGE_OUTPUT_FOLDERS[stage];
+  if (!folder) return false;
+  const deleted = db
+    .prepare("DELETE FROM artifacts WHERE project_id = ? AND stage = ?")
+    .run(project.id, stage).changes;
+  const removed = forceRemoveProjectSubdir(project.slug, folder);
+  if (deleted > 0 || removed) {
+    logEvent(
+      db,
+      project.id,
+      stage,
+      "info",
+      `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
+    );
+    return true;
+  }
+  return false;
+}
+
+function clearAnimationOutputs(db, project, animationId, job) {
+  const folder =
+    job === "animation"
+      ? `05-animation/anim-${animationId}`
+      : `06-render/anim-${animationId}`;
+  const deleted = db
+    .prepare(
+      "DELETE FROM artifacts WHERE project_id = ? AND stage = ? AND animation_id = ?",
+    )
+    .run(project.id, job, animationId).changes;
+  const removed = forceRemoveProjectSubdir(project.slug, folder);
+  if (deleted > 0 || removed) {
+    logEvent(
+      db,
+      project.id,
+      job,
+      "info",
+      `Hasil lama ${job === "animation" ? "animasi" : "render"} #${animationId} dihapus untuk dikerjakan ulang.`,
+    );
+    return true;
+  }
+  return false;
+}
+
 function normalizeProjectPath(slug, value, label) {
   if (typeof value !== "string" || !value.trim()) {
     fail(`Opsi ${label} wajib diisi.`);
@@ -373,6 +442,7 @@ if (command === "list") {
   const project = getProject(db, slug);
   requireStage(db, project, stageName);
   db.transaction(() => {
+    clearStageOutputs(db, project, stageName);
     db.prepare(
       `UPDATE stages
        SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
@@ -628,11 +698,13 @@ if (command === "list") {
         db.prepare(
           "UPDATE animations SET status = 'stale', completed_at = NULL, notes = '' WHERE id = ?",
         ).run(existing.id);
+        clearAnimationOutputs(db, project, existing.id, "animation");
       }
       if (["done", "queued", "running"].includes(existing.render_status)) {
         db.prepare(
           "UPDATE animations SET render_status = 'stale', render_completed_at = NULL, render_notes = '' WHERE id = ?",
         ).run(existing.id);
+        clearAnimationOutputs(db, project, existing.id, "render");
       }
       logEvent(db, project.id, "animation", "info", `Animasi #${existing.id} diperbarui.`);
       syncAggregateStage(db, project.id);
@@ -662,6 +734,7 @@ if (command === "list") {
   const notes = typeof flags.notes === "string" ? flags.notes : "";
   db.transaction(() => {
     if (command === "animation-claim") {
+      clearAnimationOutputs(db, project, animation.id, "animation");
       db.prepare(
         `UPDATE animations
          SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
@@ -709,6 +782,7 @@ if (command === "list") {
   const notes = typeof flags.notes === "string" ? flags.notes : "";
   db.transaction(() => {
     if (command === "render-claim") {
+      clearAnimationOutputs(db, project, animation.id, "render");
       db.prepare(
         `UPDATE animations
          SET render_status = 'running', render_started_at = datetime('now'), render_completed_at = NULL, updated_at = datetime('now')

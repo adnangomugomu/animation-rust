@@ -27,6 +27,8 @@ const STAGE_OUTPUT_FOLDERS: Partial<Record<StageSlug, string>> = {
   modeling: "02-modeling",
   texture: "03-texture",
   rigging: "04-rigging",
+  animation: "05-animation",
+  render: "06-render",
 };
 
 function clearStageOutputs(
@@ -314,6 +316,7 @@ export async function savePromptAction(formData: FormData): Promise<void> {
           syncAnimationStages(db, project.id);
         }
         if (invalidated > 0) {
+          clearStageOutputs(project.id, slug, "render");
           logEvent(
             project.id,
             "render",
@@ -688,6 +691,7 @@ export async function updateAnimationAction(
          SET render_status = 'stale', render_completed_at = NULL, render_notes = ''
          WHERE id = ?`,
       ).run(animationId);
+      clearAnimationOutputs(project.id, slug, animationId, "render");
       invalidated = true;
     }
     logEvent(
@@ -832,6 +836,7 @@ export async function setAnimationStateAction(
           .run(animationId).changes;
         logEvent(project.id, "animation", "info", `${label} ditandai perlu dikerjakan ulang.`);
         if (invalidated > 0) {
+          clearAnimationOutputs(project.id, slug, animationId, "render");
           logEvent(
             project.id,
             "render",
