@@ -58,6 +58,51 @@ export function DoneBadge() {
   );
 }
 
+export function CompletionIcon({ done }: { done: boolean }) {
+  if (done) {
+    return (
+      <span
+        aria-label="Selesai"
+        title="Selesai"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m5 12 4 4L19 6" />
+        </svg>
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-label="Belum selesai"
+      title="Belum selesai"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-elevated text-muted"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="7" />
+      </svg>
+    </span>
+  );
+}
+
 export function MoreDotsIcon({ label }: { label: string }) {
   return (
     <svg

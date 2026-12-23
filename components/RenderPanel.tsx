@@ -8,7 +8,12 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import ArtifactGallery from "./ArtifactGallery";
 import OpencodePromptModal from "./OpencodePromptModal";
 import { StageStatusBadge } from "./StatusBadge";
-import { DoneBadge, MoreDotsIcon, ReadySwitch } from "./StageSwitch";
+import {
+  CompletionIcon,
+  DoneBadge,
+  MoreDotsIcon,
+  ReadySwitch,
+} from "./StageSwitch";
 import { CheckIcon, CopyIcon } from "./CopyIcons";
 
 function RenderPromptBox({
@@ -304,9 +309,7 @@ function RenderJobCard({
     <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-semibold text-brand">
-            #{animation.id}
-          </span>
+          <CompletionIcon done={isDone} />
           <h3 className="truncate text-sm font-semibold">
             {animation.title}
           </h3>

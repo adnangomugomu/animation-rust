@@ -208,6 +208,9 @@ Status yang dipakai:
     gerakan) dengan tombol Tambah animasi, menu tiga titik (Edit animasi /
     Kerjakan ulang), switch siap eksekusi per animasi, tombol salin prompt
     OpenCode, catatan, dan galeri hasil per animasi.
+  - Kartu animasi (tahap Animasi & Render) menampilkan ikon status di kiri
+    judul: centang hijau = selesai, lingkaran kosong = belum selesai (ID internal
+    animasi tidak ditampilkan ke pengguna).
   - Tahap **Render**: daftar "Render per animasi" dengan prompt tahap (setting
     render) menempel di tiap kartu animasi (bisa diedit dari menu tiga titik;
     berlaku global untuk tahap render), switch siap render per animasi
