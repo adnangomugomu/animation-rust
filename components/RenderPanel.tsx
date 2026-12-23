@@ -13,11 +13,13 @@ import { CheckIcon, CopyIcon } from "./CopyIcons";
 
 function RenderPromptBox({
   slug,
+  idSuffix,
   initialPrompt,
   placeholder,
   onSaved,
 }: {
   slug: string;
+  idSuffix: string;
   initialPrompt: string;
   placeholder: string;
   onSaved: (prompt: string) => void;
@@ -32,6 +34,7 @@ function RenderPromptBox({
 
   useEffect(() => {
     setSavedPrompt(initialPrompt);
+    if (initialPrompt.trim()) setEditing(false);
   }, [initialPrompt]);
 
   useEffect(() => {
@@ -86,13 +89,13 @@ function RenderPromptBox({
     return (
       <form onSubmit={handleSave} className="space-y-3">
         <label
-          htmlFor={`prompt-render-${slug}`}
+          htmlFor={`prompt-render-${slug}-${idSuffix}`}
           className="block text-sm font-medium"
         >
           Prompt tahap
         </label>
         <textarea
-          id={`prompt-render-${slug}`}
+          id={`prompt-render-${slug}-${idSuffix}`}
           rows={4}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
@@ -144,18 +147,18 @@ function RenderPromptBox({
         <div ref={menuRef} className="absolute right-3 top-3">
           <button
             type="button"
-            aria-label="Opsi prompt render"
+            aria-label={`Opsi prompt render ${idSuffix}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-muted shadow-sm transition-colors hover:text-ink"
           >
-            <MoreDotsIcon label="Opsi prompt render" />
+            <MoreDotsIcon label={`Opsi prompt render ${idSuffix}`} />
           </button>
           {menuOpen ? (
             <div
               role="menu"
-              aria-label="Opsi prompt render"
+              aria-label={`Opsi prompt render ${idSuffix}`}
               className="absolute right-0 top-11 z-10 w-max min-w-48 rounded-xl border border-line bg-surface p-1.5 shadow-lg"
             >
               <button
@@ -183,11 +186,15 @@ function RenderJobCard({
   slug,
   animation,
   renderPrompt,
+  placeholder,
+  onRenderPromptSaved,
   artifacts,
 }: {
   slug: string;
   animation: AnimationRow;
   renderPrompt: string;
+  placeholder: string;
+  onRenderPromptSaved: (prompt: string) => void;
   artifacts: ArtifactRow[];
 }) {
   const [toggling, setToggling] = useState(false);
@@ -346,6 +353,14 @@ function RenderJobCard({
         </div>
       </div>
 
+      <RenderPromptBox
+        slug={slug}
+        idSuffix={String(animation.id)}
+        initialPrompt={renderPrompt}
+        placeholder={placeholder}
+        onSaved={onRenderPromptSaved}
+      />
+
       {lockedByAnimation && !isDone ? (
         <p className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">
           Render bisa dijalankan setelah animasi #{animation.id} selesai
@@ -439,14 +454,21 @@ export default function RenderPanel({
 
   return (
     <div className="space-y-4">
-      <RenderPromptBox
-        slug={slug}
-        initialPrompt={renderPrompt}
-        placeholder={placeholder}
-        onSaved={(value) => setRenderPrompt(value)}
-      />
+      {animations.length === 0 ? (
+        <RenderPromptBox
+          slug={slug}
+          idSuffix="umum"
+          initialPrompt={renderPrompt}
+          placeholder={placeholder}
+          onSaved={(value) => setRenderPrompt(value)}
+        />
+      ) : null}
 
-      <div className="space-y-3 border-t border-line pt-5">
+      <div
+        className={`space-y-3 ${
+          animations.length === 0 ? "border-t border-line pt-5" : ""
+        }`}
+      >
         <div>
           <p className="text-sm font-medium">Render per animasi</p>
           <p className="text-xs text-muted">
@@ -468,6 +490,8 @@ export default function RenderPanel({
             slug={slug}
             animation={animation}
             renderPrompt={renderPrompt}
+            placeholder={placeholder}
+            onRenderPromptSaved={(value) => setRenderPrompt(value)}
             artifacts={artifacts.filter(
               (artifact) =>
                 artifact.stage === "render" &&

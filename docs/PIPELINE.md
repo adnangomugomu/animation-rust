@@ -208,9 +208,12 @@ Status yang dipakai:
     gerakan) dengan tombol Tambah animasi, menu tiga titik (Edit animasi /
     Kerjakan ulang), switch siap eksekusi per animasi, tombol salin prompt
     OpenCode, catatan, dan galeri hasil per animasi.
-  - Tahap **Render**: editor prompt setting render + daftar "Render per
-    animasi" dengan switch siap render per animasi (terkunci sampai animasinya
-    selesai), catatan render, dan video/preview per animasi.
+  - Tahap **Render**: daftar "Render per animasi" dengan prompt tahap (setting
+    render) menempel di tiap kartu animasi (bisa diedit dari menu tiga titik;
+    berlaku global untuk tahap render), switch siap render per animasi
+    (terkunci sampai animasinya selesai), catatan render, dan video/preview per
+    animasi. Untuk projek lama tanpa skenario animasi, editor prompt tampil di
+    atas daftar.
   - Riwayat `events`.
 - `/projects/[slug]/stage/[stage]` (opsional) — tampilan fokus satu tahap
   (prompt + hasil + checklist prasyarat).
