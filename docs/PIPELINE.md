@@ -76,13 +76,13 @@ Aturan antar-tahap:
 - Input tiap tahap adalah **artefak tahap sebelumnya** di folder projek
   (path absolut diberikan ke MCP).
 - Jika pengguna meminta mengulang satu tahap, tahap itu dan turunannya
-  ditandai perlu dieksekusi ulang (`stale`/`queued`). **Hanya file + artefak DB
-  milik langkah yang diulang yang dihapus** (`02-modeling/`, `03-texture/`,
-  `04-rigging/`, `05-animation/anim-<id>/`, atau `06-render/anim-<id>/`); file
-  langkah berikutnya tidak ikut dihapus. Penghapusan terjadi saat tahap
-  ditandai ulang dari website maupun saat `claim`, `animation-claim`, dan
-  `render-claim` dijalankan, sehingga hasil lama tidak menumpuk dengan hasil
-  baru. Referensi diunggah ulang tetap mengganti isi `01-reference/` saja.
+  ditandai perlu dieksekusi ulang (`stale`/`queued`). **File + artefak DB milik
+  langkah yang diulang beserta turunannya langsung dihapus** (`02-modeling/`,
+  `03-texture/`, `04-rigging/`, `05-animation/anim-<id>/`, atau
+  `06-render/anim-<id>/`) agar hasil lama tidak menumpuk dengan hasil baru.
+  Penghapusan terjadi saat tahap ditandai ulang dari website maupun saat
+  `claim`, `animation-claim`, dan `render-claim` dijalankan. Referensi diunggah
+  ulang tetap mengganti isi `01-reference/` saja.
 - Semua output disimpan di bawah `public/projects/<slug>/` agar bisa langsung
   ditampilkan website. Gunakan path relatif konsisten di DB, bukan path absolut.
 - Serah-terima tekstur: `03-texture/textured.glb` adalah sumber mesh + material

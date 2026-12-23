@@ -218,6 +218,34 @@ function clearAnimationOutputs(db, project, animationId, job) {
   return false;
 }
 
+function clearDependentOutputs(db, project, stage) {
+  const index = STAGES.indexOf(stage);
+  if (index === -1) return;
+  for (const dep of STAGES.slice(index + 1)) {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'stale', completed_at = NULL, updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ? AND status IN ('done', 'queued', 'running')`,
+    ).run(project.id, dep);
+    if (dep === "animation") {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'stale', completed_at = NULL, notes = '', updated_at = datetime('now')
+         WHERE project_id = ? AND status IN ('done', 'queued', 'running')`,
+      ).run(project.id);
+    }
+    if (dep === "animation" || dep === "render") {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+             updated_at = datetime('now')
+         WHERE project_id = ? AND render_status IN ('done', 'queued', 'running')`,
+      ).run(project.id);
+    }
+    clearStageOutputs(db, project, dep);
+  }
+}
+
 function normalizeProjectPath(slug, value, label) {
   if (typeof value !== "string" || !value.trim()) {
     fail(`Opsi ${label} wajib diisi.`);
@@ -443,6 +471,7 @@ if (command === "list") {
   requireStage(db, project, stageName);
   db.transaction(() => {
     clearStageOutputs(db, project, stageName);
+    clearDependentOutputs(db, project, stageName);
     db.prepare(
       `UPDATE stages
        SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
@@ -735,9 +764,12 @@ if (command === "list") {
   db.transaction(() => {
     if (command === "animation-claim") {
       clearAnimationOutputs(db, project, animation.id, "animation");
+      clearAnimationOutputs(db, project, animation.id, "render");
       db.prepare(
         `UPDATE animations
-         SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
+         SET status = 'running', started_at = datetime('now'), completed_at = NULL,
+             render_status = CASE WHEN render_status IN ('done', 'queued', 'running') THEN 'stale' ELSE render_status END,
+             render_completed_at = NULL, render_notes = '', updated_at = datetime('now')
          WHERE id = ?`,
       ).run(animation.id);
       logEvent(db, project.id, "animation", "info", `Mulai eksekusi animasi #${animation.id} (${animation.title}).`);

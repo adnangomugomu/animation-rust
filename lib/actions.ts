@@ -291,7 +291,7 @@ export async function savePromptAction(formData: FormData): Promise<void> {
             `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
           );
         }
-        invalidateDependents(project.id, stage);
+        invalidateDependents(project.id, slug, stage);
         logEvent(
           project.id,
           stage,
@@ -331,7 +331,7 @@ export async function savePromptAction(formData: FormData): Promise<void> {
   revalidateProject(slug);
 }
 
-function invalidateDependents(projectId: number, stage: StageSlug) {
+function invalidateDependents(projectId: number, slug: string, stage: StageSlug) {
   const db = getDb();
   const orderRow = db
     .prepare("SELECT order_index FROM stages WHERE project_id = ? AND stage = ?")
@@ -339,14 +339,41 @@ function invalidateDependents(projectId: number, stage: StageSlug) {
   if (!orderRow) return;
   const dependents = db
     .prepare(
-      "SELECT id, status FROM stages WHERE project_id = ? AND order_index > ? ORDER BY order_index ASC",
+      "SELECT id, stage, status FROM stages WHERE project_id = ? AND order_index > ? ORDER BY order_index ASC",
     )
-    .all(projectId, orderRow.order_index) as { id: number; status: string }[];
+    .all(projectId, orderRow.order_index) as {
+    id: number;
+    stage: StageSlug;
+    status: string;
+  }[];
   for (const dep of dependents) {
     if (dep.status === "done" || dep.status === "queued" || dep.status === "running") {
       db.prepare(
-        "UPDATE stages SET status = 'stale', updated_at = datetime('now') WHERE id = ?",
+        "UPDATE stages SET status = 'stale', completed_at = NULL, updated_at = datetime('now') WHERE id = ?",
       ).run(dep.id);
+    }
+    if (dep.stage === "animation") {
+      db.prepare(
+        `UPDATE animations
+         SET status = 'stale', completed_at = NULL, notes = '', updated_at = datetime('now')
+         WHERE project_id = ? AND status IN ('done', 'queued', 'running')`,
+      ).run(projectId);
+    }
+    if (dep.stage === "animation" || dep.stage === "render") {
+      db.prepare(
+        `UPDATE animations
+         SET render_status = 'stale', render_completed_at = NULL, render_notes = '',
+             updated_at = datetime('now')
+         WHERE project_id = ? AND render_status IN ('done', 'queued', 'running')`,
+      ).run(projectId);
+    }
+    if (clearStageOutputs(projectId, slug, dep.stage)) {
+      logEvent(
+        projectId,
+        dep.stage,
+        "info",
+        `Hasil lama tahap ${dep.stage} dihapus karena tahap ${stage} diulang.`,
+      );
     }
   }
 }
@@ -404,6 +431,7 @@ export async function queueStageAction(
         `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
       );
     }
+    invalidateDependents(project.id, slug, stage);
     db.prepare(
       `UPDATE stages
        SET prompt = ?, status = 'queued', notes = '', completed_at = NULL, updated_at = datetime('now')
@@ -495,7 +523,7 @@ export async function redoStageAction(
         `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
       );
     }
-    invalidateDependents(project.id, stage);
+    invalidateDependents(project.id, slug, stage);
     db.prepare(
       `UPDATE projects
        SET current_stage = ?, status = 'active', updated_at = datetime('now')
