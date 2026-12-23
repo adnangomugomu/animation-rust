@@ -224,6 +224,9 @@ Status yang dipakai:
     (terkunci sampai animasinya selesai), catatan render, dan video/preview per
     animasi. Untuk projek lama tanpa skenario animasi, editor prompt tampil di
     atas daftar.
+  - Kartu **Informasi projek**: dibuat, diperbarui, artefak, **ukuran folder**
+    (`public/projects/<slug>` dihitung rekursif dari seluruh input/output),
+    dan tahap selesai.
   - Riwayat `events`.
 - `/projects/[slug]/stage/[stage]` (opsional) — tampilan fokus satu tahap
   (prompt + hasil + checklist prasyarat).

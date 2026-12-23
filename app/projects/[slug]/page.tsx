@@ -7,7 +7,8 @@ import DeleteProjectButton from "@/components/DeleteProjectButton";
 import { ProjectStatusBadge } from "@/components/StatusBadge";
 import { getProjectDetail } from "@/lib/queries";
 import { STAGE_BY_SLUG, isStageSlug } from "@/lib/stages";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatFileSize } from "@/lib/format";
+import { getProjectDirSize } from "@/lib/project-fs";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
   if (!detail) notFound();
 
   const { project, stages, animations, artifacts, events } = detail;
+  const folderSize = getProjectDirSize(project.slug);
   const currentLabel = isStageSlug(project.current_stage)
     ? STAGE_BY_SLUG[project.current_stage].title
     : project.current_stage;
@@ -121,6 +123,15 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Artefak</dt>
                 <dd className="text-right">{artifacts.length} file</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Ukuran folder</dt>
+                <dd
+                  className="text-right"
+                  title={`public/projects/${project.slug} (${folderSize} byte)`}
+                >
+                  {formatFileSize(folderSize)}
+                </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Tahap selesai</dt>

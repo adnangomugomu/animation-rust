@@ -27,6 +27,43 @@ function makeWritable(target: string) {
   }
 }
 
+export function getProjectDirSize(slug: string): number {
+  let rootDir: string;
+  try {
+    rootDir = projectDirForSlug(slug);
+  } catch {
+    return 0;
+  }
+  if (!fs.existsSync(rootDir)) return 0;
+
+  let total = 0;
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          total += fs.statSync(fullPath).size;
+        } catch {
+          // abaikan file yang gagal dibaca
+        }
+      }
+    }
+  }
+  return total;
+}
+
 export function forceRemoveProjectDir(slug: string): {
   removed: boolean;
   path: string;
