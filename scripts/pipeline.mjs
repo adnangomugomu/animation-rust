@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import Database from "better-sqlite3";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +149,29 @@ function forceRemoveProjectDir(slug) {
   return true;
 }
 
+function normalizeProjectPath(slug, value, label) {
+  if (typeof value !== "string" || !value.trim()) {
+    fail(`Opsi ${label} wajib diisi.`);
+  }
+  let normalized = value.replace(/\\/g, "/").trim();
+  if (path.isAbsolute(normalized)) {
+    const rel = path.relative(root, normalized).replace(/\\/g, "/");
+    if (rel.startsWith("..")) fail(`${label} harus berada di dalam folder projek.`);
+    normalized = rel;
+  }
+  normalized = normalized.replace(/^\.\//, "").replace(/^public\//, "");
+  if (
+    !normalized.startsWith(`projects/${slug}/`) ||
+    normalized.split("/").includes("..")
+  ) {
+    fail(`Path ${label} harus berada di public/projects/${slug}/ dan tanpa "..".`);
+  }
+  return {
+    dbPath: normalized,
+    fsPath: path.join("public", normalized),
+  };
+}
+
 function logEvent(db, projectId, stage, level, message) {
   db.prepare(
     "INSERT INTO events (project_id, stage, level, message) VALUES (?, ?, ?, ?)",
@@ -199,6 +223,7 @@ if (!command || flags.help) {
           "log <slug> <stage> --level <level> --message <text>",
           "create --name <name> [--slug <slug>] [--description <text>] [--style <text>] [--prompts <json>]",
           "delete <slug> --force",
+          "encode <slug> (--input <video> | --frames <dir> [--pattern %04d.png] [--fps 24]) --output <video> [--encoder rav1e] [--video-params <args>] [--workers N] [--label <text>]",
         ],
       },
       null,
@@ -426,6 +451,142 @@ if (command === "list") {
   })();
   console.log(JSON.stringify(projectDetail(db, slug), null, 2));
   void projectId;
+} else if (command === "encode") {
+  const slug = positional[1];
+  if (!slug) {
+    fail(
+      "Pemakaian: encode <slug> (--input <video> | --frames <dir>) --output <video> [--encoder rav1e]",
+    );
+  }
+  const project = getProject(db, slug);
+  const output = normalizeProjectPath(slug, flags.output, "--output");
+  const encoder = typeof flags.encoder === "string" ? flags.encoder : "rav1e";
+  const videoParams =
+    typeof flags["video-params"] === "string" ? flags["video-params"] : null;
+  const workers = flags.workers !== undefined ? String(flags.workers) : null;
+  const label = typeof flags.label === "string" ? flags.label : "Video final";
+
+  let inputFsPath = null;
+  let intermediate = null;
+  try {
+    if (typeof flags.input === "string") {
+      inputFsPath = normalizeProjectPath(slug, flags.input, "--input").fsPath;
+      if (!fs.existsSync(inputFsPath)) fail(`Input video tidak ditemukan: ${inputFsPath}`);
+    } else if (typeof flags.frames === "string") {
+      const frames = normalizeProjectPath(slug, flags.frames, "--frames");
+      if (!fs.existsSync(frames.fsPath) || !fs.statSync(frames.fsPath).isDirectory()) {
+        fail(`Folder frame tidak ditemukan: ${frames.fsPath}`);
+      }
+      const pattern = typeof flags.pattern === "string" ? flags.pattern : "%04d.png";
+      const fps = flags.fps !== undefined ? String(flags.fps) : "24";
+      intermediate = path.join(
+        path.dirname(output.fsPath),
+        ".av1an-input.mkv",
+      );
+      const ffmpeg = spawnSync(
+        "ffmpeg",
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-framerate",
+          fps,
+          "-i",
+          path.join(frames.fsPath, pattern),
+          "-c:v",
+          "ffv1",
+          "-pix_fmt",
+          "yuv420p",
+          "-an",
+          intermediate,
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      if (ffmpeg.status !== 0) {
+        fail(`ffmpeg gagal membuat video antara: ${(ffmpeg.stderr || "").trim().slice(-600)}`);
+      }
+      inputFsPath = intermediate;
+    } else {
+      fail("Opsi --input atau --frames wajib diisi.");
+    }
+
+    fs.mkdirSync(path.dirname(output.fsPath), { recursive: true });
+    const args = [
+      "-i",
+      inputFsPath,
+      "-o",
+      output.fsPath,
+      "-e",
+      encoder,
+      "-l",
+      "/tmp/av1an.log",
+    ];
+    if (videoParams) args.push("-v", videoParams);
+    if (workers) args.push("-w", workers);
+    const av1anBin = process.env.AV1AN_BIN || "av1an";
+    const result = spawnSync(av1anBin, args, {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (result.error) {
+      fail(`Av1an tidak bisa dijalankan (${av1anBin}): ${result.error.message}`);
+    }
+    if (result.status !== 0) {
+      fail(
+        `Av1an gagal (exit ${result.status}): ${(result.stderr || result.stdout || "").trim().slice(-800)}`,
+      );
+    }
+    if (!fs.existsSync(output.fsPath)) {
+      fail("Av1an selesai tetapi file output tidak ditemukan.");
+    }
+
+    const meta = JSON.stringify({
+      engine: `av1an+${encoder}`,
+      encoder,
+      video_params: videoParams,
+      input: normalizeProjectPath(slug, flags.input ?? flags.frames, "input").dbPath,
+    });
+    const info = db
+      .prepare(
+        `INSERT INTO artifacts (project_id, stage, kind, label, path, meta)
+         VALUES (?, 'render', 'video', ?, ?, ?)`,
+      )
+      .run(project.id, label, output.dbPath, meta);
+    db.prepare(
+      "UPDATE projects SET updated_at = datetime('now'), status = 'active' WHERE id = ?",
+    ).run(project.id);
+    logEvent(
+      db,
+      project.id,
+      "render",
+      "success",
+      `Video di-encode dengan Av1an (${encoder}): ${output.dbPath}`,
+    );
+    const artifact = db
+      .prepare("SELECT * FROM artifacts WHERE id = ?")
+      .get(Number(info.lastInsertRowid));
+    console.log(
+      JSON.stringify(
+        {
+          encoded: true,
+          output: output.dbPath,
+          engine: `av1an+${encoder}`,
+          bytes: fs.statSync(output.fsPath).size,
+          artifact,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    if (intermediate) {
+      for (const leftover of [intermediate, `${intermediate}.ffindex`]) {
+        if (fs.existsSync(leftover)) fs.rmSync(leftover, { force: true });
+      }
+    }
+  }
 } else if (command === "delete") {
   const slug = positional[1];
   if (!slug) fail("Pemakaian: delete <slug> --force");

@@ -37,7 +37,7 @@ yang sesuai, menyimpan output ke folder projek, lalu memperbarui database.
 | Rigging & Animasi | MCP `bonedry` (`bonedry mcp`) |
 | Lighting & Rendering | MCP `jolteon` |
 | Reference Image | Tool `generate_image` (OpenCode), bukan MCP |
-| Video Encoding | `ffmpeg` (gabungkan frame PNG Jolteon menjadi MP4) |
+| Video Encoding | **Av1an + rav1e** (encode AV1, Rust) + `ffmpeg` (video antara dari frame PNG) |
 | Preview/QA UI | Playwright MCP, viewport **1920×1080** |
 | Runtime | Node.js 20+, npm |
 
@@ -64,7 +64,7 @@ reference -> modeling -> texture -> rigging -> animation -> render
 | 3 | `texture` | Material, warna, UV, kerapian mesh, target LOD | MCP `hullyeah` | `textured.glb` + map `normal/ao/orm/albedo` PNG |
 | 4 | `rigging` | Struktur tulang, sendi, skinning, batasan gerak | MCP `bonedry` | `rigged.glb` |
 | 5 | `animation` | Deskripsi gerakan, durasi, loop, jumlah frame | MCP `bonedry` | `animated.glb` + `contact_sheet.png` (8 frame) |
-| 6 | `render` | Sudut kamera, cahaya, lingkungan, engine, resolusi | MCP `jolteon` + `ffmpeg` | still `preview.png`, `contact_sheet.png`/turnaround, `final.mp4` |
+| 6 | `render` | Sudut kamera, cahaya, lingkungan, engine, resolusi | MCP `jolteon` + **Av1an + rav1e** (+ `ffmpeg`) | still `preview.png`, `contact_sheet.png`/turnaround, `final.webm` (AV1) |
 
 Aturan antar-tahap:
 
@@ -94,7 +94,7 @@ public/projects/<slug>/
   05-animation/contact_sheet.png
   06-render/preview.png
   06-render/turnaround.png
-  06-render/final.mp4
+  06-render/final.webm
 ```
 
 ## 4. Skema Database (SQLite)
@@ -280,9 +280,27 @@ rollback`), dan jangan tandai tahap selesai.
 - `render`: di `tools.jolteon.eval`, `load_path` = `animated.glb`, susun
   kamera/lampu/material/env sesuai prompt, engine `fast`/`realtime`/`pt`,
   render still (`preview.png`) dan frame animasi (loop frame via eval/export
-  PNG). Gabungkan frame dengan `ffmpeg` menjadi
-  `06-render/final.mp4` (H.264, yuv420p, 24/30 fps). Boleh export
-  `turnaround.png`/`sheet:"turn6"` untuk verifikasi. Cek `jolteon.inspect()`.
+  PNG). Susun frame menjadi video antara (FFV1) dengan `ffmpeg`, lalu encode
+  AV1 memakai `npm run pipeline -- encode <slug>` (Av1an + rav1e) menjadi
+  `06-render/final.webm`. Boleh export `turnaround.png`/`sheet:"turn6"` untuk
+  verifikasi. Cek `jolteon.inspect()`.
+
+  Contoh encode:
+
+  ```bash
+  npm run pipeline -- encode <slug> \
+    --frames projects/<slug>/06-render/frames --pattern '%04d.png' --fps 24 \
+    --output projects/<slug>/06-render/final.webm --encoder rav1e --workers 4
+  npm run pipeline -- encode <slug> --input projects/<slug>/06-render/antara.mkv \
+    --output projects/<slug>/06-render/final.webm --encoder rav1e
+  ```
+
+  `encode` otomatis mencatat artefak `kind=video` tahap `render` beserta event.
+  Encoder lain yang tersedia di image: `svt-av1`, `aom`, `vpx`, `x265`, `x264`;
+  default pipeline memakai `rav1e` (Rust) agar ekosistem tetap full Rust.
+  `av1an` (`~/.local/bin/av1an`) adalah wrapper Docker image resmi
+  `masterofzen/av1an:master`; jalankan dari root projek agar path relatif
+  ter-mount. `rav1e` native 0.8.1 ada di `~/.local/bin/rav1e`.
 
 Catatan MCP penting (dari schema aktual):
 
@@ -379,7 +397,10 @@ cp .env.example .env        # siapkan HOST dan PORT (default 127.0.0.1:3000)
 npm run dev                 # website lokal, host/port dari .env
 npm run build               # verifikasi production build
 npm run pipeline -- list    # baca DB via helper
-ffmpeg -version             # encode video
+ffmpeg -version             # video antara dari frame
+av1an --version             # Av1an (Rust, Docker) untuk encode AV1
+rav1e --version             # encoder AV1 Rust
+npm run pipeline -- encode <slug> --input <video> --output <video.webm>
 ```
 
 Catatan implementasi:

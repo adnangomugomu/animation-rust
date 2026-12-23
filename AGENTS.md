@@ -2,7 +2,7 @@
 - Baca docs/PIPELINE.md, cek scripts/pipeline.mjs, lalu kerjakan tahap yang diminta.
 - Stack: Next.js (App Router, TS) + SQLite + Tailwind CSS; UI Bahasa Indonesia, font Poppins (next/font), tema dark & light (toggle, persist, default sistem).
 - Next.js berjalan di port 3000; host dan port dibaca dari `.env` (`HOST`, `PORT`). Jangan hardcode host/port lain di skrip maupun QA.
-- Wajib MCP untuk 3D: sculta (modeling), hullyeah (mesh/texture), bonedry (rigging/animasi), jolteon (render); referensi pakai generate_image; video via ffmpeg.
+- Wajib MCP untuk 3D: sculta (modeling), hullyeah (mesh/texture), bonedry (rigging/animasi), jolteon (render); referensi pakai generate_image; video via Av1an+rav1e (`npm run pipeline -- encode`) + ffmpeg.
 - Pipeline: reference -> modeling -> texture -> rigging -> animation -> render; output di public/projects/<slug>/, prompt & status di SQLite via scripts/pipeline.mjs.
 - QA wajib Playwright MCP viewport 1920x1080; screenshot di artifacts/qa/ sebelum klaim selesai.
 - Dilarang: letter-spacing/tracking-*, font italic, teks AI slop (filler, emoji berlebih, copy marketing, komentar/placeholder tak perlu).
