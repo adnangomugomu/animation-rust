@@ -427,4 +427,5 @@ Catatan implementasi:
 - Referensi gambar diunggah manual lewat website (tanpa prompt), lewat tombol
   pilih file atau tarik-lepas (drag & drop) ke area unggah. Format yang diterima:
   PNG, JPG, WebP, GIF, maksimal 10 MB. Mengunggah ulang akan mengganti file lama
-  di `public/projects/<slug>/01-reference/`.
+  di `public/projects/<slug>/01-reference/`. Batas body Server Action di
+  `next.config.ts` diset `12mb` agar upload di atas 1 MB tetap bisa.
