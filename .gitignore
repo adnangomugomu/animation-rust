@@ -3,6 +3,8 @@ node_modules/
 out/
 data/*.db*
 artifacts/qa/
+public/projects/*
+!public/projects/.gitkeep
 logs/
 .env*
 !.env.example

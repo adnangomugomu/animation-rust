@@ -358,7 +358,9 @@ Playwright sebagai dependency aplikasi kecuali diperlukan.
   `public/projects/<slug>/` dan bebas `..`).
 - Format tanggal ISO UTC di DB, tampilkan dalam waktu lokal.
 - Bahasa UI: Indonesia. Kode/identifier: Inggris.
-- `.gitignore`: `node_modules/`, `.next/`, `data/*.db*`, `artifacts/qa/`.
+- `.gitignore`: `node_modules/`, `.next/`, `data/*.db*`, `artifacts/qa/`,
+  `logs/`, dan semua input/output projek di `public/projects/*` (hanya
+  `.gitkeep` yang di-track).
 - Jangan menghapus atau menimpa projek/artefak pengguna tanpa backup.
 - **Font & tema**: gunakan font **Poppins** via `next/font/google` di root layout;
   sediakan **dark mode dan light mode** (class strategy Tailwind, toggle di
