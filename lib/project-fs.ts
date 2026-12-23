@@ -27,6 +27,21 @@ function makeWritable(target: string) {
   }
 }
 
+export function forceRemoveProjectSubdir(slug: string, relativePath: string) {
+  const rootDir = projectDirForSlug(slug);
+  const target = path.resolve(rootDir, relativePath);
+  if (!target.startsWith(rootDir + path.sep)) {
+    throw new Error("Path keluar dari folder projek.");
+  }
+  if (!fs.existsSync(target)) return;
+  try {
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    makeWritable(target);
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
 export function getProjectDirSize(slug: string): number {
   let rootDir: string;
   try {

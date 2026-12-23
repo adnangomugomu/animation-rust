@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb } from "./db";
-import { forceRemoveProjectDir, projectDirForSlug } from "./project-fs";
+import {
+  forceRemoveProjectDir,
+  forceRemoveProjectSubdir,
+  projectDirForSlug,
+} from "./project-fs";
 import { STAGES, isStageSlug, slugify, type StageSlug } from "./stages";
 
 export type FormState = { error?: string };
@@ -17,6 +21,45 @@ const REFERENCE_TYPES: Record<string, string> = {
   "image/webp": "webp",
   "image/gif": "gif",
 };
+
+const STAGE_OUTPUT_FOLDERS: Partial<Record<StageSlug, string>> = {
+  modeling: "02-modeling",
+  texture: "03-texture",
+  rigging: "04-rigging",
+};
+
+function clearStageOutputs(
+  projectId: number,
+  slug: string,
+  stage: StageSlug,
+) {
+  const folder = STAGE_OUTPUT_FOLDERS[stage];
+  if (!folder) return false;
+  const db = getDb();
+  db.prepare("DELETE FROM artifacts WHERE project_id = ? AND stage = ?").run(
+    projectId,
+    stage,
+  );
+  forceRemoveProjectSubdir(slug, folder);
+  return true;
+}
+
+function clearAnimationOutputs(
+  projectId: number,
+  slug: string,
+  animationId: number,
+  job: "animation" | "render",
+) {
+  const folder =
+    job === "animation"
+      ? `05-animation/anim-${animationId}`
+      : `06-render/anim-${animationId}`;
+  const db = getDb();
+  db.prepare(
+    "DELETE FROM artifacts WHERE project_id = ? AND stage = ? AND animation_id = ?",
+  ).run(projectId, job, animationId);
+  forceRemoveProjectSubdir(slug, folder);
+}
 
 function logEvent(
   projectId: number,
@@ -237,6 +280,14 @@ export async function savePromptAction(formData: FormData): Promise<void> {
         db.prepare(
           "UPDATE stages SET status = 'stale', updated_at = datetime('now') WHERE project_id = ? AND stage = ?",
         ).run(project.id, stage);
+        if (clearStageOutputs(project.id, slug, stage)) {
+          logEvent(
+            project.id,
+            stage,
+            "info",
+            `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
+          );
+        }
         invalidateDependents(project.id, stage);
         logEvent(
           project.id,
@@ -341,6 +392,14 @@ export async function queueStageAction(
         `Tahap ${stage} diminta, tetapi tahap sebelumnya (${prereqNotDone.stage}) belum selesai.`,
       );
     }
+    if (clearStageOutputs(project.id, slug, stage)) {
+      logEvent(
+        project.id,
+        stage,
+        "info",
+        `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
+      );
+    }
     db.prepare(
       `UPDATE stages
        SET prompt = ?, status = 'queued', notes = '', completed_at = NULL, updated_at = datetime('now')
@@ -424,6 +483,14 @@ export async function redoStageAction(
        SET status = 'stale', completed_at = NULL, notes = '', updated_at = datetime('now')
        WHERE project_id = ? AND stage = ?`,
     ).run(project.id, stage);
+    if (clearStageOutputs(project.id, slug, stage)) {
+      logEvent(
+        project.id,
+        stage,
+        "info",
+        `Hasil lama tahap ${stage} dihapus untuk dikerjakan ulang.`,
+      );
+    }
     invalidateDependents(project.id, stage);
     db.prepare(
       `UPDATE projects
@@ -609,6 +676,7 @@ export async function updateAnimationAction(
          SET status = 'stale', completed_at = NULL, notes = ''
          WHERE id = ?`,
       ).run(animationId);
+      clearAnimationOutputs(project.id, slug, animationId, "animation");
       invalidated = true;
     }
     if (
@@ -703,6 +771,7 @@ export async function setAnimationStateAction(
   db.transaction(() => {
     if (isRender) {
       if (action === "queue") {
+        clearAnimationOutputs(project.id, slug, animationId, "render");
         db.prepare(
           `UPDATE animations
            SET render_status = 'queued', render_started_at = NULL,
@@ -718,6 +787,7 @@ export async function setAnimationStateAction(
         ).run(animationId);
         logEvent(project.id, "render", "info", `${label} dibatalkan dari antrean.`);
       } else {
+        clearAnimationOutputs(project.id, slug, animationId, "render");
         db.prepare(
           `UPDATE animations
            SET render_status = 'stale', render_completed_at = NULL,
@@ -728,6 +798,7 @@ export async function setAnimationStateAction(
       }
     } else {
       if (action === "queue") {
+        clearAnimationOutputs(project.id, slug, animationId, "animation");
         db.prepare(
           `UPDATE animations
            SET status = 'queued', started_at = NULL, completed_at = NULL,
@@ -743,6 +814,7 @@ export async function setAnimationStateAction(
         ).run(animationId);
         logEvent(project.id, "animation", "info", `${label} dibatalkan dari antrean.`);
       } else {
+        clearAnimationOutputs(project.id, slug, animationId, "animation");
         db.prepare(
           `UPDATE animations
            SET status = 'stale', completed_at = NULL, notes = '',
