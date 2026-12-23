@@ -330,3 +330,83 @@ export async function queueStageAction(
   revalidateProject(slug);
   return { ok: true, slug, stage, prompt };
 }
+
+export async function unqueueStageAction(
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string }> {
+  const slug = String(formData.get("slug") ?? "");
+  const stage = String(formData.get("stage") ?? "");
+  if (!isStageSlug(stage) || stage === "reference") {
+    return { ok: false, error: "Tahap ini tidak bisa diubah." };
+  }
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const row = db
+    .prepare("SELECT status FROM stages WHERE project_id = ? AND stage = ?")
+    .get(project.id, stage) as { status: string } | undefined;
+  if (!row) return { ok: false, error: "Tahap tidak ditemukan." };
+  if (row.status === "running") {
+    return { ok: false, error: "Tahap sedang dikerjakan dan tidak bisa dibatalkan." };
+  }
+  if (row.status === "done") {
+    return { ok: false, error: "Tahap sudah selesai." };
+  }
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'idle', notes = '', completed_at = NULL, updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ?`,
+    ).run(project.id, stage);
+    db.prepare(
+      "UPDATE projects SET updated_at = datetime('now') WHERE id = ?",
+    ).run(project.id);
+    logEvent(project.id, stage, "info", "Tahap dibatalkan dari antrean.");
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}
+
+export async function redoStageAction(
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string }> {
+  const slug = String(formData.get("slug") ?? "");
+  const stage = String(formData.get("stage") ?? "");
+  if (!isStageSlug(stage) || stage === "reference") {
+    return { ok: false, error: "Tahap ini tidak bisa dikerjakan ulang." };
+  }
+  const db = getDb();
+  const project = db
+    .prepare("SELECT id FROM projects WHERE slug = ?")
+    .get(slug) as { id: number } | undefined;
+  if (!project) return { ok: false, error: "Projek tidak ditemukan." };
+
+  const row = db
+    .prepare("SELECT status FROM stages WHERE project_id = ? AND stage = ?")
+    .get(project.id, stage) as { status: string } | undefined;
+  if (!row) return { ok: false, error: "Tahap tidak ditemukan." };
+  if (row.status !== "done") {
+    return { ok: false, error: "Hanya tahap selesai yang bisa dikerjakan ulang." };
+  }
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'stale', completed_at = NULL, notes = '', updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ?`,
+    ).run(project.id, stage);
+    invalidateDependents(project.id, stage);
+    db.prepare(
+      `UPDATE projects
+       SET current_stage = ?, status = 'active', updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(stage, project.id);
+    logEvent(project.id, stage, "info", "Tahap ditandai perlu dikerjakan ulang.");
+  })();
+  revalidateProject(slug);
+  return { ok: true };
+}

@@ -72,6 +72,7 @@ export default function StageCard({
               stage={stage.stage}
               stageTitle={definition.title}
               engine={definition.engine}
+              status={stage.status}
               initialPrompt={stage.prompt}
               placeholder={definition.promptHint}
             />

@@ -181,10 +181,15 @@ Status yang dipakai:
     terisi prompt ditampilkan sebagai teks (bukan form) dengan menu tiga titik
     di pojok untuk "Edit prompt" (berlaku untuk semua tahap non-referensi).
     Menyimpan prompt pada tahap yang sudah `done` menandai tahap itu dan
-    turunannya `stale`. Setelah klik "Tandai siap dieksekusi", muncul modal
-    berisi prompt siap salin untuk OpenCode (tombol "Salin prompt" + "Tutup").
-    Di samping tombol tersebut ada tombol "Salin prompt OpenCode" untuk menyalin
-    ulang prompt tanpa mengubah status tahap.
+    turunannya `stale`.
+  - Siap eksekusi memakai switch on/off: **hijau (on)** = `queued`/`stale` siap
+    dieksekusi, **merah (off)** = `idle`/`failed`. Menyalakan switch membuka
+    modal prompt OpenCode; mematikan switch mengembalikan tahap ke `idle`.
+    Saat status `done` (setelah `npm run pipeline -- complete` dari OpenCode),
+    switch diganti badge **Selesai**; menu tiga titik menyediakan
+    **Kerjakan ulang** yang mengembalikan switch (status `stale`) dan menandai
+    tahap lanjutan perlu diulang. Tombol "Salin prompt OpenCode" tetap tersedia
+    untuk menyalin ulang prompt tanpa mengubah status tahap.
   - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
     model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
     daftar artefak dengan link unduh.
