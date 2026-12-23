@@ -1,0 +1,232 @@
+REQUIREMENT PROJEK ANIMASI ANAK
+===============================
+
+Dokumen ini berisi kebutuhan untuk membagikan projek ini ke orang lain dan
+menjalankannya tanpa hambatan. Website (Next.js + SQLite) bisa berjalan hanya
+dengan Node.js dan npm. Tahap pipeline 3D (modeling sampai render) membutuhkan
+tambahan MCP engine, GPU/Vulkan, dan encoder video.
+
+
+1. KEBUTUHAN PERANGKAT
+---------------------
+- OS: Linux x86_64 (diuji di Ubuntu 22.04). Windows/macOS belum diuji dan
+  membutuhkan penyesuaian path biner MCP serta skrip encoder.
+- CPU: minimal 4 core (disarankan 8 core untuk render/encode).
+- RAM: minimal 8 GB (disarankan 16 GB atau lebih untuk render dan encode AV1).
+- Disk: minimal 10 GB kosong untuk node_modules, build, dan output projek.
+- GPU: opsional untuk website; wajib untuk render Jolteon (GPU Vulkan).
+  Fallback CPU hanya dipakai bila GPU gagal, jadi render akan jauh lebih lambat.
+- Akses internet: dibutuhkan saat `npm install` dan saat Next.js memuat font
+  Poppins lewat `next/font/google` pada build/dev pertama.
+
+Catatan: sesi ini memakai Ubuntu 22.04 dengan GPU NVIDIA (driver Vulkan harus
+terpasang, mis. `nvidia-driver-*`; verifikasi dengan `vulkaninfo` bila tersedia).
+
+
+2. SOFTWARE WAJIB
+-----------------
+- Git
+- Node.js 20 atau lebih baru + npm (diuji di Node v20.20.2, npm 10.8.2)
+- Build tool native untuk `better-sqlite3` bila prebuild tidak tersedia:
+  `python3`, `make`, `g++` (paket Ubuntu: `build-essential python3`)
+- ffmpeg (diuji 4.4.2) dengan encoder `libx264` dan `aac` untuk tombol
+  "Export video" (MP4 H.264) dan pembuatan video antara di pipeline encode
+- Browser Chromium/Chrome (untuk QA Playwright MCP 1920x1080)
+- OpenCode (untuk mengeksekusi perintah pipeline lewat agent)
+
+Perintah cek cepat:
+
+  node -v
+  npm -v
+  git --version
+  ffmpeg -version
+  ffmpeg -encoders | grep -E "libx264|aac"
+
+
+3. KOMPONEN PIPELINE 3D (WAJIB UNTUK MODELING s.d. RENDER)
+----------------------------------------------------------
+Semua tahap 3D/animasi/render wajib memakai MCP berikut, bukan Blender atau
+tool 3D lain. Biner harus tersedia dan bisa dieksekusi:
+
+- sculta-mcp   : modeling 3D
+- hullyeah-mcp : mesh/texture (repair, UV, map PBR)
+- bonedry      : rigging dan animasi (server dijalankan dengan `bonedry mcp`)
+- jolteon-mcp  : render (GPU Vulkan, fallback CPU bila GPU gagal)
+
+Lokasi biner di mesin pengembang saat ini:
+
+  ~/.local/bin/sculta-mcp
+  ~/.local/bin/hullyeah-mcp
+  ~/.local/bin/bonedry
+  ~/.local/bin/jolteon-mcp
+
+PENTING SAAT BERBAGI PROJEK:
+`opencode.json` di root projek masih berisi path absolut milik pengembang
+(`/home/adnandev/.local/bin/...`). Penerima harus menyesuaikan path tersebut
+ke lokasi biner di komputernya, atau memasang biner di PATH lalu mengganti
+entri `command` dengan nama perintahnya. Sumber engine (bila perlu build dari
+source, Rust) berada di `~/Documents/projek/linux/{sculta,hullyeah,bonedry,jolteon}`
+dan tidak ikut di repo ini. Panduan pemakaian MCP ada di `.opencode/skills/`
+(SKILL.md per engine).
+
+Biner MCP juga harus punya izin eksekusi dan library sistem yang sesuai dengan
+hasil build Rust-nya.
+
+Encoder video AV1 (untuk `npm run pipeline -- encode`):
+
+- Av1an 0.5.2 (diuji 0.5.2-unstable), biner di ~/.local/libexec/av1an dengan
+  wrapper ~/.local/bin/av1an yang mengatur LD_LIBRARY_PATH=~/.local/lib
+- rav1e 0.8.1, biner di ~/.local/bin/rav1e
+- ffmpeg (lihat bagian 2)
+- Dependensi native Av1an: zimg 3.0.5, VapourSynth R73 (library + modul
+  Python), mkvtoolnix (mkvmerge). Diuji tanpa Docker.
+- Encoder lain yang didukung Av1an dan tersedia di image: svt-av1, aom, vpx,
+  x264, x265. Default pipeline memakai rav1e.
+
+Perintah cek cepat:
+
+  sculta-mcp --help
+  hullyeah-mcp --help
+  bonedry --version
+  jolteon-mcp --help
+  av1an --version
+  rav1e --version
+  mkvmerge --version
+  vulkaninfo --summary   (bila paket vulkan-tools terpasang)
+
+
+4. DEPENDENSI NODE.JS (package.json / package-lock.json)
+--------------------------------------------------------
+Runtime:
+- next 16.5.3
+- react 19.3.1
+- react-dom 19.3.1
+- better-sqlite3 ^12.11.1
+- three ^0.188.0
+- @iconify/react ^6.0.5
+- @iconify-json/lucide ^1.2.169
+
+Development:
+- typescript ^5.6.0
+- tailwindcss ^4.3.5
+- @tailwindcss/postcss ^4.3.5
+- @types/node, @types/react, @types/react-dom, @types/three,
+  @types/better-sqlite3
+
+Semua dependensi dipasang dengan:
+
+  npm install
+  (atau `npm ci` agar versi persis mengikuti package-lock.json)
+
+Playwright TIDAK termasuk dependensi aplikasi. Playwright MCP dipakai hanya
+untuk QA manual/agent dan harus tersedia di sisi OpenCode penerima.
+
+
+5. KONFIGURASI LINGKUNGAN
+-------------------------
+- Salin `.env.example` menjadi `.env`:
+
+    HOST=127.0.0.1
+    PORT=3000
+
+  Host dan port di website maupun skrip dibaca dari `.env`; jangan
+  meng-hardcode host/port di kode atau QA.
+- Variabel opsional:
+  - `DATABASE_PATH` : lokasi file SQLite (default `data/app.db`)
+  - `AV1AN_BIN`     : path biner Av1an bila tidak ada di PATH (default `av1an`)
+- `.env` tidak di-commit ke Git.
+- Pastikan `~/.local/bin` dan lokasi biner encoder ada di PATH, atau sesuaikan
+  `opencode.json` dan `AV1AN_BIN`.
+
+
+6. DATABASE DAN FOLDER DATA
+---------------------------
+- SQLite dibuat otomatis di `data/app.db` saat website atau
+  `scripts/pipeline.mjs` pertama kali dijalankan.
+- Migrasi berjalan otomatis dari `db/migrations/*.sql` (001_init.sql,
+  002_animations.sql). Semua perubahan skema wajib lewat file migrasi baru.
+- Folder `data/` dan `public/projects/*` diabaikan Git. Isi `public/projects/`
+  (projek, gambar referensi, model, video) tidak ikut ter-clone dari repo.
+- Bila ingin membagikan data projek, salin `data/app.db` (dalam keadaan database
+  ditutup/aman) beserta folder `public/projects/<slug>/` secara terpisah dan
+  terapkan backup terlebih dahulu. Jangan pernah commit `data/app.db*`.
+- Buat folder `public/projects/.gitkeep` tetap ada agar struktur folder siap.
+
+
+7. YANG HARUS DAN TIDAK BOLEH DIBAGIKAN
+---------------------------------------
+Jangan ikutkan:
+- node_modules/
+- .next/
+- out/
+- data/*.db*
+- .env (cukup .env.example)
+- artifacts/qa/
+- public/projects/* (kecuali .gitkeep)
+- logs/
+- .playwright-mcp/ (hasil QA lokal)
+- rahasia/API key apa pun
+
+Ikutkan (sudah ada di Git):
+- package.json, package-lock.json
+- app/, components/, lib/, db/, scripts/, docs/
+- public/projects/.gitkeep, public/other bila diperlukan
+- next.config.ts, postcss.config.mjs, tsconfig.json, next-env.d.ts
+- .env.example, .gitignore, AGENTS.md, opencode.json
+- .opencode/skills/ (panduan MCP untuk agent)
+
+
+8. LANGKAH MENJALANKAN DI KOMPUTER LAIN
+---------------------------------------
+1. Clone/ekstrak repo (tanpa folder terlarang di bagian 7).
+2. Pastikan semua software di bagian 2 terpasang.
+3. Salin konfigurasi:
+
+     cp .env.example .env
+
+4. Pasang dependensi:
+
+     npm install
+
+5. Sesuaikan `opencode.json` ke path biner MCP di komputer penerima.
+6. Jalankan website:
+
+     npm run dev
+
+   Buka http://127.0.0.1:3000 (atau sesuai HOST/PORT di .env).
+
+7. Verifikasi build production:
+
+     npm run build
+     npm start
+
+8. Perintah pipeline CLI (membaca DB yang sama):
+
+     npm run pipeline -- list
+     npm run pipeline -- project <slug>
+     npm run pipeline -- next <slug>
+     npm run pipeline -- encode <slug> --frames <dir> --output <file.webm>
+
+   Ringkasan kontrak lengkap ada di docs/PIPELINE.md bagian 5.2.
+
+9. Untuk menjalankan tahap 3D, buka projek di OpenCode dan minta eksekusi tahap
+   (mis. "Kerjakan tahap modeling untuk projek <slug>"). Agent akan memakai MCP
+   sculta/hullyeah/bonedry/jolteon dan memperbarui SQLite lewat pipeline CLI.
+
+10. Untuk QA UI: jalankan dev server, gunakan Playwright MCP viewport 1920x1080,
+    simpan screenshot di artifacts/qa/, lalu tutup semua browser/tab setelah
+    selesai.
+
+
+9. CATATAN PORTABILITAS
+-----------------------
+- Path di `opencode.json` bersifat absolut dan khas mesin pengembang; wajib
+  disesuaikan penerima.
+- Wrapper `av1an` memakai `$HOME/.local/libexec/av1an` dan `$HOME/.local/lib`;
+  bila lokasi berbeda, buat wrapper serupa atau atur `AV1AN_BIN`.
+- Tanpa MCP engine (bagian 3), website tetap bisa dipakai untuk membuat projek,
+  menulis prompt, mengunggah referensi, melihat/mengunduh artefak, dan export
+  video yang sudah ada, tetapi tahap modeling/texture/rigging/animation/render
+  tidak bisa dieksekusi.
+- Tanpa GPU/Vulkan atau tanpa Av1an/rav1e/ffmpeg, render/encode pipeline akan
+  gagal walaupun website tetap berjalan.
