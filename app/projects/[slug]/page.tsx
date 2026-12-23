@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import StageCard from "@/components/StageCard";
+import StageStepper from "@/components/StageStepper";
+import EventList from "@/components/EventList";
+import { ProjectStatusBadge } from "@/components/StatusBadge";
+import { getProjectDetail } from "@/lib/queries";
+import { STAGE_BY_SLUG, isStageSlug } from "@/lib/stages";
+import { formatDate } from "@/lib/format";
+
+export const dynamic = "force-dynamic";
+
+type PageProps = {
+  params: Promise<{ slug: string }>;
+};
+
+export default async function ProjectPage({ params }: PageProps) {
+  const { slug } = await params;
+  const detail = getProjectDetail(slug);
+  if (!detail) notFound();
+
+  const { project, stages, artifacts, events } = detail;
+  const currentLabel = isStageSlug(project.current_stage)
+    ? STAGE_BY_SLUG[project.current_stage].title
+    : project.current_stage;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/"
+          className="text-sm font-medium text-muted transition-colors hover:text-ink"
+        >
+          Kembali ke daftar projek
+        </Link>
+      </div>
+
+      <header className="rounded-2xl border border-line bg-surface p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-semibold">{project.name}</h1>
+              <ProjectStatusBadge status={project.status} />
+            </div>
+            <p className="mt-1 text-sm text-muted">/{project.slug}</p>
+          </div>
+          <div className="rounded-lg border border-line bg-elevated px-3.5 py-2 text-sm">
+            <span className="text-muted">Tahap aktif: </span>
+            <span className="font-medium">{currentLabel}</span>
+          </div>
+        </div>
+
+        {project.description ? (
+          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted">
+            {project.description}
+          </p>
+        ) : null}
+        {project.style ? (
+          <p className="mt-2 text-sm">
+            <span className="text-muted">Gaya visual: </span>
+            {project.style}
+          </p>
+        ) : null}
+
+        <div className="mt-5 border-t border-line pt-5">
+          <StageStepper stages={stages} />
+        </div>
+      </header>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6">
+          {stages.map((stage) => {
+            const definition = STAGE_BY_SLUG[stage.stage];
+            const stageArtifacts = artifacts.filter(
+              (artifact) => artifact.stage === stage.stage,
+            );
+            const prereqMet = stages
+              .filter((item) => item.order_index < stage.order_index)
+              .every((item) => item.status === "done");
+            return (
+              <StageCard
+                key={stage.id}
+                slug={slug}
+                stage={stage}
+                definition={definition}
+                artifacts={stageArtifacts}
+                prereqMet={prereqMet}
+              />
+            );
+          })}
+        </div>
+
+        <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+          <section className="rounded-2xl border border-line bg-surface p-5">
+            <h2 className="text-sm font-semibold">Informasi projek</h2>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Dibuat</dt>
+                <dd className="text-right">{formatDate(project.created_at)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Diperbarui</dt>
+                <dd className="text-right">{formatDate(project.updated_at)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Artefak</dt>
+                <dd className="text-right">{artifacts.length} file</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Tahap selesai</dt>
+                <dd className="text-right">
+                  {stages.filter((stage) => stage.status === "done").length}/
+                  {stages.length}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5">
+            <h2 className="text-sm font-semibold">Aktivitas</h2>
+            <div className="mt-4 max-h-[480px] overflow-y-auto pr-1">
+              <EventList events={events} />
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

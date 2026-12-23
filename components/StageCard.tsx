@@ -1,0 +1,97 @@
+import type { ArtifactRow, StageRow } from "@/lib/queries";
+import type { StageDefinition } from "@/lib/stages";
+import { formatDate } from "@/lib/format";
+import PromptForm from "./PromptForm";
+import ArtifactGallery from "./ArtifactGallery";
+import { StageStatusBadge } from "./StatusBadge";
+
+type StageCardProps = {
+  slug: string;
+  stage: StageRow;
+  definition: StageDefinition;
+  artifacts: ArtifactRow[];
+  prereqMet: boolean;
+};
+
+export default function StageCard({
+  slug,
+  stage,
+  definition,
+  artifacts,
+  prereqMet,
+}: StageCardProps) {
+  const blocked =
+    !prereqMet && (stage.status === "queued" || stage.status === "stale");
+
+  return (
+    <section
+      id={`stage-${stage.stage}`}
+      className="scroll-mt-24 rounded-2xl border border-line bg-surface p-6"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-sm font-semibold text-brand">
+            {definition.order}
+          </span>
+          <div>
+            <h2 className="text-lg font-semibold">{definition.title}</h2>
+            <p className="mt-0.5 text-sm text-muted">{definition.summary}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-line bg-elevated px-2.5 py-1 text-xs font-medium text-muted">
+            {definition.engine}
+          </span>
+          <StageStatusBadge status={stage.status} />
+        </div>
+      </div>
+
+      {blocked ? (
+        <p className="mt-4 rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">
+          Tahap sebelumnya belum selesai. Prompt tetap bisa disimpan, tetapi
+          tahap ini belum bisa dieksekusi.
+        </p>
+      ) : null}
+
+      <div className="mt-5">
+        <PromptForm
+          slug={slug}
+          stage={stage.stage}
+          initialPrompt={stage.prompt}
+          placeholder={definition.promptHint}
+        />
+        {stage.status === "done" ? (
+          <p className="mt-2 text-xs text-muted">
+            Mengubah prompt tahap yang sudah selesai akan menandai tahap ini dan
+            tahap setelahnya perlu diulang.
+          </p>
+        ) : null}
+      </div>
+
+      {stage.notes ? (
+        <div className="mt-4 rounded-lg border border-line bg-elevated px-4 py-3 text-sm">
+          <p className="font-medium">Catatan eksekusi</p>
+          <p className="mt-1 whitespace-pre-wrap text-muted">{stage.notes}</p>
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted">
+        <span>Diperbarui {formatDate(stage.updated_at)}</span>
+        {stage.started_at ? <span>Mulai {formatDate(stage.started_at)}</span> : null}
+        {stage.completed_at ? (
+          <span>Selesai {formatDate(stage.completed_at)}</span>
+        ) : null}
+      </div>
+
+      <div className="mt-5 border-t border-line pt-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Hasil tahap</h3>
+          <span className="text-xs text-muted">
+            {artifacts.length} artefak
+          </span>
+        </div>
+        <ArtifactGallery artifacts={artifacts} />
+      </div>
+    </section>
+  );
+}

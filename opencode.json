@@ -1,0 +1,32 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "sculta": {
+        "type": "local",
+        "command": [
+          "/home/adnandev/.local/bin/sculta-mcp"
+        ]
+      },
+      "hullyeah": {
+        "type": "local",
+        "command": [
+          "/home/adnandev/.local/bin/hullyeah-mcp"
+        ]
+      },
+      "bonedry": {
+        "type": "local",
+        "command": [
+          "/home/adnandev/.local/bin/bonedry",
+          "mcp"
+        ]
+      },
+      "jolteon": {
+        "type": "local",
+        "command": [
+          "/home/adnandev/.local/bin/jolteon-mcp"
+        ]
+      }
+    }
+  }
+}

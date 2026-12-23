@@ -1,0 +1,392 @@
+# Pipeline & Panduan Pengembangan — Animasi Anak
+
+Dokumen lengkap. Ringkasan aturan wajib ada di `AGENTS.md`.
+
+Panduan kerja untuk agent (OpenCode) di projek ini. Baca seluruh dokumen sebelum
+mengubah kode atau mengeksekusi pipeline.
+
+## 1. Tujuan Projek
+
+Membangun **website manajemen pipeline animasi 3D** berbasis **Next.js + SQLite**.
+Website dipakai manusia untuk:
+
+1. Membuat projek animasi (judul, deskripsi, gaya visual, catatan).
+2. Menulis prompt per tahap (referensi, modeling, texture, rigging, animasi, render).
+3. Melihat status tiap tahap dan hasil (gambar, model 3D, video) langsung di browser.
+4. Menandai tahap mana yang siap dieksekusi.
+
+Eksekusi teknis **tidak** dilakukan dari tombol website. Manusia akan mengetik
+perintah di OpenCode, misalnya:
+
+- "Kerjakan tahap berikutnya untuk projek `robot-kecil`."
+- "Cek data projek `robot-kecil`, eksekusi tahap rigging."
+- "Render ulang animasi projek `robot-kecil` dengan prompt baru."
+
+Agent membaca data terbaru dari SQLite, mengeksekusi tahap tersebut memakai MCP
+yang sesuai, menyimpan output ke folder projek, lalu memperbarui database.
+
+## 2. Teknologi Wajib
+
+| Bagian | Teknologi |
+|---|---|
+| Website | Next.js (App Router, TypeScript, React Server Components) |
+| Styling | Tailwind CSS (boleh ditambah komponen lokal sederhana) |
+| Database | SQLite lokal (`data/app.db`) via `better-sqlite3` |
+| 3D Modeling | MCP `sculta` |
+| Mesh/Texture Processing | MCP `hullyeah` |
+| Rigging & Animasi | MCP `bonedry` (`bonedry mcp`) |
+| Lighting & Rendering | MCP `jolteon` |
+| Reference Image | Tool `generate_image` (OpenCode), bukan MCP |
+| Video Encoding | `ffmpeg` (gabungkan frame PNG Jolteon menjadi MP4) |
+| Preview/QA UI | Playwright MCP, viewport **1920×1080** |
+| Runtime | Node.js 20+, npm |
+
+Aturan keras:
+
+- **Semua pekerjaan 3D/animasi/render wajib melalui MCP**: `sculta`,
+  `hullyeah`, `bonedry`, `jolteon`. Jangan pakai Blender, bpy, Three.js
+  headless, atau tool 3D lain untuk menghasilkan aset.
+- Image referensi memakai `generate_image`.
+- Konfigurasi MCP projek ada di `opencode.json` root projek (hanya untuk projek
+  ini). Binary ada di `~/.local/bin/`.
+- Aplikasi harus bisa jalan lokal tanpa layanan berbayar/cloud.
+
+## 3. Pipeline Wajib (Urutan Tahap)
+
+```
+reference -> modeling -> texture -> rigging -> animation -> render
+```
+
+| # | Stage (`slug`) | Prompt berisi | Mesin | Output utama |
+|---|---|---|---|---|
+| 1 | `reference` | Deskripsi karakter/objek, gaya, pose, latar | `generate_image` | `reference.png` (boleh variasi) |
+| 2 | `modeling` | Bentuk, proporsi, bagian, fitur, skala | MCP `sculta` | `model.glb` (+ `.stl`/`.step` bila perlu) |
+| 3 | `texture` | Material, warna, UV, kerapian mesh, target LOD | MCP `hullyeah` | `textured.glb` + map `normal/ao/orm/albedo` PNG |
+| 4 | `rigging` | Struktur tulang, sendi, skinning, batasan gerak | MCP `bonedry` | `rigged.glb` |
+| 5 | `animation` | Deskripsi gerakan, durasi, loop, jumlah frame | MCP `bonedry` | `animated.glb` + `contact_sheet.png` (8 frame) |
+| 6 | `render` | Sudut kamera, cahaya, lingkungan, engine, resolusi | MCP `jolteon` + `ffmpeg` | still `preview.png`, `contact_sheet.png`/turnaround, `final.mp4` |
+
+Aturan antar-tahap:
+
+- Tahap berikutnya hanya boleh dieksekusi bila artefak prasyarat tahap
+  sebelumnya ada dan valid (cek dengan `inspect`).
+- Input tiap tahap adalah **artefak tahap sebelumnya** di folder projek
+  (path absolut diberikan ke MCP).
+- Jika pengguna meminta mengulang satu tahap, hanya tahap itu dan turunannya
+  yang ditandai perlu dieksekusi ulang (`stale`/`queued`), artefak lama
+  diarsipkan/ditimpa secara aman.
+- Semua output disimpan di bawah `public/projects/<slug>/` agar bisa langsung
+  ditampilkan website. Gunakan path relatif konsisten di DB, bukan path absolut.
+
+Contoh struktur output:
+
+```
+public/projects/<slug>/
+  01-reference/reference.png
+  02-modeling/model.glb
+  03-texture/textured.glb
+  03-texture/albedo.png
+  03-texture/normal.png
+  03-texture/orm.png
+  03-texture/ao.png
+  04-rigging/rigged.glb
+  05-animation/animated.glb
+  05-animation/contact_sheet.png
+  06-render/preview.png
+  06-render/turnaround.png
+  06-render/final.mp4
+```
+
+## 4. Skema Database (SQLite)
+
+Gunakan migrasi SQL di `db/migrations/` dan inisialisasi otomatis saat app
+start. Aktifkan `PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`.
+
+```sql
+projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  style TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'draft',      -- draft|active|done|archived
+  current_stage TEXT NOT NULL DEFAULT 'reference',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+
+stages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,                        -- reference|modeling|texture|rigging|animation|render
+  order_index INTEGER NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'idle',        -- idle|queued|running|done|failed|stale
+  notes TEXT NOT NULL DEFAULT '',
+  started_at TEXT,
+  completed_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(project_id, stage)
+)
+
+artifacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,
+  kind TEXT NOT NULL,                         -- image|glb|stl|step|video|map|sheet|other
+  label TEXT NOT NULL,
+  path TEXT NOT NULL,                         -- relatif terhadap public/, mis. projects/<slug>/...
+  meta TEXT NOT NULL DEFAULT '{}',            -- JSON: ukuran, engine, prompt, dll
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+
+events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stage TEXT,
+  level TEXT NOT NULL DEFAULT 'info',         -- info|warn|error|success
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+```
+
+Status yang dipakai:
+
+- `idle`: belum ada prompt / belum siap.
+- `queued`: pengguna sudah menulis prompt dan minta dieksekusi.
+- `running`: sedang dikerjakan agent (set sebelum eksekusi).
+- `done`: selesai + artefak tercatat.
+- `failed`: gagal, alasan di `notes` dan `events`.
+- `stale`: sudah pernah selesai tetapi input/prompt berubah, perlu ulang.
+
+"Siap dieksekusi" = stage pertama sesuai urutan yang berstatus `queued` (atau
+`stale` yang diminta ulang), dengan prompt tidak kosong dan semua prasyarat
+`done`.
+
+## 5. Aplikasi Website (Next.js)
+
+### 5.1 Halaman
+
+- `/` — daftar projek (kartu: nama, status, tahap aktif, thumbnail), tombol
+  "Projek Baru".
+- `/projects/new` — form buat projek (nama, slug otomatis, deskripsi, gaya).
+  Membuat 6 baris `stages` otomatis dengan urutan tetap.
+- `/projects/[slug]` — detail projek:
+  - Stepper 6 tahap dengan status badge.
+  - Editor prompt per tahap (textarea + tombol "Tandai siap dieksekusi" /
+    "Simpan prompt"). Menyimpan prompt pada tahap yang sudah `done` menandai
+    tahap itu dan turunannya `stale`.
+  - Panel hasil tiap tahap: gambar (`<img>`), video (`<video controls>`),
+    model GLB (viewer WebGL ringan, mis. `<model-viewer>` atau three.js),
+    daftar artefak dengan link unduh.
+  - Riwayat `events`.
+- `/projects/[slug]/stage/[stage]` (opsional) — tampilan fokus satu tahap
+  (prompt + hasil + checklist prasyarat).
+- `/api/...` route handler hanya jika diperlukan; utamakan Server Actions.
+
+UI berbahasa Indonesia, bersih, terang, responsif desktop (prioritas 1080p),
+tanpa dependensi berat yang tidak perlu. Tampilkan empty state dan error yang
+jelas.
+
+### 5.2 Helper CLI untuk Agent (WAJIB dibuat)
+
+Buat `scripts/pipeline.mjs` (atau `.ts` via `tsx`) yang memakai `better-sqlite3`
+dan menjadi antarmuka resmi agent ke DB. Kontrak minimal:
+
+```bash
+npm run pipeline -- list
+npm run pipeline -- project <slug>                 # detail projek + semua stage + artefak
+npm run pipeline -- next <slug>                    # stage queued/stale berikutnya (JSON)
+npm run pipeline -- claim <slug> <stage>           # set status running, started_at
+npm run pipeline -- complete <slug> <stage> --notes "..."
+npm run pipeline -- fail <slug> <stage> --notes "..."
+npm run pipeline -- artifact <slug> <stage> --kind glb --label "Model GLB" --path projects/<slug>/02-modeling/model.glb --meta '{"engine":"sculta"}'
+npm run pipeline -- log <slug> <stage> --level success --message "..."
+```
+
+Semua perintah mencetak JSON. Tambahkan `"pipeline": "node scripts/pipeline.mjs"`
+di `package.json`.
+
+### 5.3 Struktur Folder Target
+
+```
+app/
+  layout.tsx, page.tsx, globals.css
+  projects/new/page.tsx
+  projects/[slug]/page.tsx
+components/
+  ProjectCard.tsx, StageStepper.tsx, StageCard.tsx,
+  PromptEditor.tsx, ArtifactGallery.tsx, ModelViewer.tsx
+lib/
+  db.ts            # koneksi better-sqlite3 + migrasi
+  queries.ts       # query projek/stage/artefak/event
+  actions.ts       # server actions (create project, save prompt, mark queued)
+  stages.ts        # definisi urutan & metadata tahap
+db/migrations/001_init.sql
+scripts/pipeline.mjs
+data/app.db        # gitignored
+public/projects/<slug>/...
+```
+
+## 6. Alur Eksekusi oleh Agent (OpenCode)
+
+Saat pengguna berkata "kerjakan projek `<slug>`" / "eksekusi tahap berikutnya":
+
+1. **Baca DB**: `npm run pipeline -- project <slug>` dan
+   `npm run pipeline -- next <slug>`. Jika user menyebut tahap spesifik,
+   pakai tahap itu.
+2. **Klaim**: `claim <slug> <stage>`.
+3. **Cek prasyarat**: pastikan artefak tahap sebelumnya ada (cek file di
+   `public/`). Jika tidak ada, `fail` + jelaskan.
+4. **Eksekusi sesuai stage** memakai MCP (lihat bagian 6). Selalu `strict=true`
+   bila tersedia; `inspect`/lint sebelum export; gunakan `tx` rollback bila
+   gagal. Tulis file output ke folder projek dengan nama file yang
+   ditentukan (bagian 3). Jangan menaruh output di `/tmp` sebagai hasil akhir.
+5. **Catat**: `artifact` untuk setiap file hasil, `log` bila perlu,
+   `complete --notes "<ringkasan>"`, lalu perbarui `current_stage` projek.
+6. **Verifikasi website**: pastikan halaman projek menampilkan hasil terbaru
+   (lihat bagian 7). Jika langkah 6 mengubah DB/kode, jalankan Playwright
+   preview 1080p dan screenshot.
+7. **Laporkan** ke pengguna: tahap yang dikerjakan, file yang dihasilkan,
+   status berikutnya, dan potensi masalah.
+
+Jika gagal: `fail`, catat `events` level `error`, rollback state MCP (`tx
+rollback`), dan jangan tandai tahap selesai.
+
+### Pemetaan Prompt -> MCP
+
+- `reference`: panggil `generate_image` dengan prompt pengguna + info projek;
+  simpan PNG ke `01-reference/`. Catat artefak `kind=image`.
+- `modeling`: `tools.sculta.eval({code, strict:true})` lalu
+  `tools.sculta.export({path: "public/projects/<slug>/02-modeling/model.glb"})`.
+  Gunakan `sculta.inspect({lint:true})` untuk cek watertight/lint. Opsional
+  export `.stl`/`.step`. Catat artefak `glb`.
+- `texture`: `tools.hullyeah.eval({load_path: "<...>/model.glb", code: "...", strict:true})`
+  untuk repair/remesh/decimate/UV/bake; `tools.hullyeah.export(...)` ke
+  `03-texture/textured.glb` dan map PNG (`albedo`, `normal`, `orm`, `ao`).
+  Cek `hullyeah.inspect()` (WT, UV, maps). Catat semua artefak.
+- `rigging`: di `tools.bonedry.eval`, muat mesh
+  (eq. `load(".../textured.glb")` / `--in`), definisikan rig/skin,
+  `strict:true`, export ke `04-rigging/rigged.glb`. Cek `bonedry.inspect()`.
+- `animation`: di `tools.bonedry.eval`, muat `rigged.glb` (atau rig hasil
+  rigging), buat clip sesuai prompt gerakan, export `05-animation/animated.glb`
+  dan `contact_sheet.png` (8 frame) + telemetry bila relevan. Cek `inspect()`.
+- `render`: di `tools.jolteon.eval`, `load_path` = `animated.glb`, susun
+  kamera/lampu/material/env sesuai prompt, engine `fast`/`realtime`/`pt`,
+  render still (`preview.png`) dan frame animasi (loop frame via eval/export
+  PNG). Gabungkan frame dengan `ffmpeg` menjadi
+  `06-render/final.mp4` (H.264, yuv420p, 24/30 fps). Boleh export
+  `turnaround.png`/`sheet:"turn6"` untuk verifikasi. Cek `jolteon.inspect()`.
+
+Catatan MCP penting (dari schema aktual):
+
+- `sculta`: `eval({code, strict, out?, part?, scene?, view?, mode?, size?, inline?})`,
+  `export({path|paths, ...})`, `inspect({lint?, part?, topic?})`, `tx({action, tag?})`.
+- `hullyeah`: `eval({code, load_path?, strict?})`, `export({path, include_hulls?, quantize?, map?})`,
+  `inspect()`, `tx({action, tag?})`.
+- `bonedry`: `eval({code, strict?, deny_warnings?, out?})`, `export({path|paths|out})`,
+  `inspect()`, `tx({action, tag?})`. CLI: `bonedry mcp` untuk server.
+- `jolteon`: `eval({code?, script_path?, load_path?, strict?, from_checkpoint?})`,
+  `export({path, sheet?: "none"|"turn6"|"4view"})`, `inspect({probe_u?, probe_v?})`,
+  `tx({action, tag?})`.
+- Di Code Mode, panggil sebagai `tools.sculta.*`, `tools.hullyeah.*`,
+  `tools.bonedry.*`, `tools.jolteon.*`.
+- Untuk diskusi/spec pipe, cek `inspect`/`spec` di README repo engine di
+  `~/Documents/projek/linux/{sculta,hullyeah,bonedry,jolteon}/` atau skill
+  masing-masing (`SKILL.md`, `llms.txt`) sebelum menulis kode pipe.
+
+## 7. Preview & QA dengan Playwright (1080p)
+
+Setelah UI dibuat/diubah atau setelah pipeline menghasilkan aset:
+
+1. Jalankan dev server: `npm run dev` (port 3000; cek log siap).
+2. Gunakan **Playwright MCP**:
+   - Resize viewport ke **1920×1080** (`browser_resize` width=1920 height=1080).
+   - Buka `http://localhost:3000` (halaman terkait projek).
+   - Ambil snapshot untuk memeriksa elemen dan screenshot untuk bukti visual.
+   - Untuk halaman projek, pastikan gambar/model/video hasil tahap terbaru
+     tampil (tidak broken), status badge benar, dan tidak ada error console.
+3. Simpan screenshot verifikasi di `artifacts/qa/` (bukan di dalam DB
+   `artifacts` projek kecuali diminta) dan laporkan path-nya.
+4. Jangan mengklaim UI selesai tanpa bukti screenshot 1080p.
+
+Gunakan Playwright MCP (`tools.playwright.*`) untuk QA; jangan menambah
+Playwright sebagai dependency aplikasi kecuali diperlukan.
+
+## 8. Konvensi Kode
+
+- TypeScript strict; Server Components default; Client Component hanya untuk
+  form interaktif/viewer.
+- Semua akses DB lewat `lib/db.ts`/`lib/queries.ts`/`lib/actions.ts`; jangan
+  query langsung dari komponen.
+- Semua perubahan skema lewat file migrasi baru, jangan drop tabel/data.
+- Validasi input (slug unik, stage valid, path artefak harus di dalam
+  `public/projects/<slug>/` dan bebas `..`).
+- Format tanggal ISO UTC di DB, tampilkan dalam waktu lokal.
+- Bahasa UI: Indonesia. Kode/identifier: Inggris.
+- `.gitignore`: `node_modules/`, `.next/`, `data/*.db*`, `artifacts/qa/`.
+- Jangan menghapus atau menimpa projek/artefak pengguna tanpa backup.
+- **Font & tema**: gunakan font **Poppins** via `next/font/google` di root layout;
+  sediakan **dark mode dan light mode** (class strategy Tailwind, toggle di
+  header, simpan preferensi di localStorage, default ikuti `prefers-color-scheme`).
+- **Tipografi**: dilarang memakai `italic`/`font-style: italic` dan dilarang
+  memakai `letter-spacing`/`tracking-*` (biarkan `normal`).
+- **Anti AI slop**: tulis copy yang spesifik dan fungsional; hindari filler,
+  kata marketing generik, emoji berlebihan, komentar/placeholder/kode mati yang
+  tidak perlu, dan teks lorem ipsum. Gunakan Tailwind CSS untuk styling.
+
+## 8b. Aturan Git
+
+- Repo lokal memakai Git; commit per perubahan logis/milestone, bukan sekaligus
+  di akhir.
+- `git add` **file eksplisit** yang terkait perubahan saja. Dilarang
+  `git add -A`, `git add .`, atau `git commit -a`.
+- Jangan pernah meng-commit `data/*.db*`, `node_modules/`, `.next/`,
+  `artifacts/qa/`, file `.env`, atau rahasia; cek `git status` dan `git diff
+  --staged` sebelum commit.
+- Commit hanya setelah `npm run build`/test/QA terkait lolos.
+- Format pesan: Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`,
+  `chore:`), ringkas dalam bahasa Inggris, jelaskan "apa" dan "kenapa".
+- Jangan rewrite/push paksa riwayat yang sudah ada tanpa izin pengguna.
+
+## 9. Urutan Pengerjaan (Roadmap Implementasi)
+
+1. **Fondasi**: scaffold Next.js + TS + Tailwind, setup `better-sqlite3`,
+   migrasi `001_init.sql`, `lib/db.ts`, `lib/stages.ts`.
+2. **CLI pipeline**: `scripts/pipeline.mjs` + script npm.
+3. **UI inti**: daftar projek, buat projek (auto 6 stage), halaman detail
+   dengan stepper, editor prompt, tombol "siap dieksekusi".
+4. **Galeri artefak**: gambar, video, viewer GLB, daftar unduhan, events.
+5. **Seed/demo** 1 projek contoh (tanpa aset 3D palsu; gunakan placeholder
+   atau jalankan pipeline nyata).
+6. **QA**: jalankan dev server + Playwright 1920×1080 untuk semua halaman,
+   perbaiki error, simpan screenshot.
+7. **Eksekusi pipeline nyata** untuk projek contoh sampai minimal `reference`
+   dan `modeling`, lalu `texture -> rigging -> animation -> render` sesuai
+   permintaan pengguna.
+
+## 10. Perintah Berguna
+
+```bash
+npm install                 # pasang dependensi
+cp .env.example .env        # siapkan HOST dan PORT (default 127.0.0.1:3000)
+npm run dev                 # website lokal, host/port dari .env
+npm run build               # verifikasi production build
+npm run pipeline -- list    # baca DB via helper
+ffmpeg -version             # encode video
+```
+
+Catatan implementasi:
+
+- `scripts/dev.mjs` membaca `HOST` dan `PORT` dari `.env` lalu menjalankan
+  `next dev -H <HOST> -p <PORT>`.
+- `next.config.ts` memakai `agentRules: false` dan
+  `experimental.agentUpgrade: false` agar Next.js tidak menambah isi ke
+  `AGENTS.md`; `devIndicators: false` agar preview bersih.
+- Database default `data/app.db` (bisa dioverride `DATABASE_PATH`); migrasi
+  dijalankan otomatis oleh app dan `scripts/pipeline.mjs`.
+- Font Poppins dimuat lewat `next/font/google`; tema awal mengikuti
+  `prefers-color-scheme`, toggle menyimpan pilihan di `localStorage`.
+- Referensi gambar memakai tool `generate_image`; jika penyedia gambar gagal
+  (mis. saldo kosong), tandai tahap `failed` dengan catatan jelas dan jangan
+  mengarang aset pengganti.

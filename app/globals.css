@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f5f3ee;
+  --surface: #ffffff;
+  --elevated: #fbfaf7;
+  --text: #1d1a16;
+  --muted: #6b655c;
+  --line: #e4dfd5;
+  --accent: #d95424;
+  --accent-fg: #ffffff;
+  --accent-soft: #fbe7dc;
+  --success: #1d7a52;
+  --success-soft: #dff3e8;
+  --warn: #96560a;
+  --warn-soft: #fcefcf;
+  --danger: #b3362b;
+  --danger-soft: #fae4e1;
+  --info: #2f5fa8;
+  --info-soft: #e3ecf9;
+}
+
+.dark {
+  --bg: #11100f;
+  --surface: #1a1816;
+  --elevated: #211f1c;
+  --text: #f3efe8;
+  --muted: #a59e94;
+  --line: #2e2a25;
+  --accent: #ff7a45;
+  --accent-fg: #1c0e07;
+  --accent-soft: #35201a;
+  --success: #62d19d;
+  --success-soft: #163326;
+  --warn: #efb35b;
+  --warn-soft: #32270f;
+  --danger: #ff8f81;
+  --danger-soft: #3a1d19;
+  --info: #8ab4f8;
+  --info-soft: #1a2a44;
+}
+
+@theme inline {
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--accent);
+  --color-brand-ink: var(--accent-fg);
+  --color-brand-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+}
+
+* {
+  letter-spacing: normal;
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button:not(:disabled),
+a {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

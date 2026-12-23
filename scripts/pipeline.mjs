@@ -1,0 +1,400 @@
+#!/usr/bin/env node
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const STAGES = [
+  "reference",
+  "modeling",
+  "texture",
+  "rigging",
+  "animation",
+  "render",
+];
+
+function loadEnv() {
+  const envPath = path.join(root, ".env");
+  if (!fs.existsSync(envPath)) return;
+  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const idx = trimmed.indexOf("=");
+    if (idx === -1) continue;
+    const key = trimmed.slice(0, idx).trim();
+    let value = trimmed.slice(idx + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (!(key in process.env)) process.env[key] = value;
+  }
+}
+
+function openDb() {
+  const dataDir = path.join(root, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const dbPath = process.env.DATABASE_PATH || path.join(dataDir, "app.db");
+  const db = new Database(dbPath);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  runMigrations(db);
+  return db;
+}
+
+function runMigrations(db) {
+  const migrationsDir = path.join(root, "db", "migrations");
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  );
+  const applied = new Set(
+    db
+      .prepare("SELECT name FROM _migrations")
+      .all()
+      .map((row) => row.name),
+  );
+  const files = fs
+    .readdirSync(migrationsDir)
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+    db.transaction(() => {
+      db.exec(sql);
+      db.prepare("INSERT INTO _migrations (name) VALUES (?)").run(file);
+    })();
+  }
+}
+
+function slugify(input) {
+  return String(input)
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg.startsWith("--")) {
+      const body = arg.slice(2);
+      const eq = body.indexOf("=");
+      if (eq !== -1) {
+        flags[body.slice(0, eq)] = body.slice(eq + 1);
+      } else {
+        const next = argv[i + 1];
+        if (next === undefined || next.startsWith("--")) {
+          flags[body] = true;
+        } else {
+          flags[body] = next;
+          i += 1;
+        }
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { positional, flags };
+}
+
+function fail(message) {
+  console.error(JSON.stringify({ error: message }));
+  process.exit(1);
+}
+
+function getProject(db, slug) {
+  const project = db.prepare("SELECT * FROM projects WHERE slug = ?").get(slug);
+  if (!project) fail(`Projek dengan slug "${slug}" tidak ditemukan.`);
+  return project;
+}
+
+function logEvent(db, projectId, stage, level, message) {
+  db.prepare(
+    "INSERT INTO events (project_id, stage, level, message) VALUES (?, ?, ?, ?)",
+  ).run(projectId, stage ?? null, level, message);
+}
+
+function projectDetail(db, slug) {
+  const project = getProject(db, slug);
+  const stages = db
+    .prepare("SELECT * FROM stages WHERE project_id = ? ORDER BY order_index ASC")
+    .all(project.id);
+  const artifacts = db
+    .prepare("SELECT * FROM artifacts WHERE project_id = ? ORDER BY stage ASC, id ASC")
+    .all(project.id);
+  const events = db
+    .prepare("SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT 50")
+    .all(project.id);
+  return { project, stages, artifacts, events };
+}
+
+function requireStage(db, project, stage) {
+  if (!STAGES.includes(stage)) {
+    fail(`Tahap "${stage}" tidak dikenal. Pilihan: ${STAGES.join(", ")}`);
+  }
+  const row = db
+    .prepare("SELECT * FROM stages WHERE project_id = ? AND stage = ?")
+    .get(project.id, stage);
+  if (!row) fail(`Tahap "${stage}" tidak ada pada projek ini.`);
+  return row;
+}
+
+loadEnv();
+const db = openDb();
+const { positional, flags } = parseArgs(process.argv.slice(2));
+const command = positional[0];
+
+if (!command || flags.help) {
+  console.log(
+    JSON.stringify(
+      {
+        commands: [
+          "list",
+          "project <slug>",
+          "next <slug>",
+          "claim <slug> <stage>",
+          "complete <slug> <stage> --notes <text>",
+          "fail <slug> <stage> --notes <text>",
+          "artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>]",
+          "log <slug> <stage> --level <level> --message <text>",
+          "create --name <name> [--slug <slug>] [--description <text>] [--style <text>] [--prompts <json>]",
+        ],
+      },
+      null,
+      2,
+    ),
+  );
+  process.exit(0);
+}
+
+if (command === "list") {
+  const projects = db
+    .prepare(
+      `SELECT p.*,
+        (SELECT COUNT(*) FROM stages s WHERE s.project_id = p.id AND s.status = 'done') AS done_count,
+        (SELECT COUNT(*) FROM stages s WHERE s.project_id = p.id) AS total_count
+       FROM projects p ORDER BY p.updated_at DESC, p.id DESC`,
+    )
+    .all();
+  console.log(JSON.stringify({ projects }, null, 2));
+} else if (command === "project") {
+  const slug = positional[1];
+  if (!slug) fail("Pemakaian: project <slug>");
+  console.log(JSON.stringify(projectDetail(db, slug), null, 2));
+} else if (command === "next") {
+  const slug = positional[1];
+  if (!slug) fail("Pemakaian: next <slug>");
+  const detail = projectDetail(db, slug);
+  const stages = detail.stages;
+  let found = null;
+  let reason = "Tidak ada tahap berstatus queued atau stale dengan prompt.";
+  for (const stage of stages) {
+    if (!["queued", "stale"].includes(stage.status)) continue;
+    if (!stage.prompt || !stage.prompt.trim()) {
+      reason = `Tahap ${stage.stage} tidak memiliki prompt.`;
+      break;
+    }
+    const prereq = stages.filter((s) => s.order_index < stage.order_index);
+    const notDone = prereq.find((s) => s.status !== "done");
+    if (notDone) {
+      reason = `Tahap prasyarat ${notDone.stage} belum selesai (status: ${notDone.status}).`;
+      break;
+    }
+    found = stage;
+    break;
+  }
+  console.log(
+    JSON.stringify({ stage: found, project: detail.project, reason: found ? null : reason }, null, 2),
+  );
+} else if (command === "claim") {
+  const [, slug, stageName] = positional;
+  if (!slug || !stageName) fail("Pemakaian: claim <slug> <stage>");
+  const project = getProject(db, slug);
+  requireStage(db, project, stageName);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'running', started_at = datetime('now'), completed_at = NULL, updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ?`,
+    ).run(project.id, stageName);
+    db.prepare(
+      "UPDATE projects SET status = 'active', updated_at = datetime('now') WHERE id = ?",
+    ).run(project.id);
+    logEvent(db, project.id, stageName, "info", `Mulai eksekusi tahap ${stageName}.`);
+  })();
+  console.log(JSON.stringify(projectDetail(db, slug), null, 2));
+} else if (command === "complete") {
+  const [, slug, stageName] = positional;
+  if (!slug || !stageName) fail("Pemakaian: complete <slug> <stage> --notes <text>");
+  const project = getProject(db, slug);
+  requireStage(db, project, stageName);
+  const notes = typeof flags.notes === "string" ? flags.notes : "";
+  const idx = STAGES.indexOf(stageName);
+  const nextStage = STAGES[idx + 1] ?? null;
+  const currentStage = db
+    .prepare("SELECT stage FROM stages WHERE project_id = ? AND stage = ?")
+    .get(project.id, stageName);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'done', completed_at = datetime('now'), notes = ?, updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ?`,
+    ).run(notes, project.id, stageName);
+    db.prepare(
+      `UPDATE projects
+       SET current_stage = ?, status = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(nextStage ?? stageName, nextStage ? "active" : "done", project.id);
+    logEvent(
+      db,
+      project.id,
+      stageName,
+      "success",
+      `Tahap ${stageName} selesai${notes ? `: ${notes}` : "."}`,
+    );
+  })();
+  console.log(
+    JSON.stringify(
+      { completed: currentStage, next_stage: nextStage, project: projectDetail(db, slug) },
+      null,
+      2,
+    ),
+  );
+} else if (command === "fail") {
+  const [, slug, stageName] = positional;
+  if (!slug || !stageName) fail("Pemakaian: fail <slug> <stage> --notes <text>");
+  const project = getProject(db, slug);
+  requireStage(db, project, stageName);
+  const notes = typeof flags.notes === "string" ? flags.notes : "";
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE stages
+       SET status = 'failed', completed_at = NULL, notes = ?, updated_at = datetime('now')
+       WHERE project_id = ? AND stage = ?`,
+    ).run(notes, project.id, stageName);
+    db.prepare(
+      "UPDATE projects SET status = 'active', updated_at = datetime('now') WHERE id = ?",
+    ).run(project.id);
+    logEvent(db, project.id, stageName, "error", `Tahap ${stageName} gagal: ${notes || "tanpa keterangan"}`);
+  })();
+  console.log(JSON.stringify(projectDetail(db, slug), null, 2));
+} else if (command === "artifact") {
+  const [, slug, stageName] = positional;
+  if (!slug || !stageName) {
+    fail(
+      "Pemakaian: artifact <slug> <stage> --kind <kind> --label <label> --path <path> [--meta <json>]",
+    );
+  }
+  const project = getProject(db, slug);
+  requireStage(db, project, stageName);
+  const kind = flags.kind;
+  const label = flags.label;
+  const filePath = flags.path;
+  if (
+    typeof kind !== "string" ||
+    typeof label !== "string" ||
+    typeof filePath !== "string"
+  ) {
+    fail("Opsi --kind, --label, dan --path wajib diisi.");
+  }
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (
+    !normalized.startsWith(`projects/${slug}/`) ||
+    normalized.split("/").includes("..")
+  ) {
+    fail(`Path artefak harus berada di public/projects/${slug}/ dan tanpa "..".`);
+  }
+  let meta = "{}";
+  if (flags.meta !== undefined) {
+    if (typeof flags.meta !== "string") fail("Opsi --meta harus berupa string JSON.");
+    try {
+      meta = JSON.stringify(JSON.parse(flags.meta));
+    } catch {
+      fail("Opsi --meta bukan JSON yang valid.");
+    }
+  }
+  const info = db
+    .prepare(
+      `INSERT INTO artifacts (project_id, stage, kind, label, path, meta)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(project.id, stageName, kind, label, normalized, meta);
+  const artifact = db
+    .prepare("SELECT * FROM artifacts WHERE id = ?")
+    .get(Number(info.lastInsertRowid));
+  db.prepare(
+    "UPDATE stages SET updated_at = datetime('now') WHERE project_id = ? AND stage = ?",
+  ).run(project.id, stageName);
+  console.log(JSON.stringify({ artifact }, null, 2));
+} else if (command === "log") {
+  const [, slug, stageName] = positional;
+  if (!slug || !stageName) fail("Pemakaian: log <slug> <stage> --level <level> --message <text>");
+  const project = getProject(db, slug);
+  requireStage(db, project, stageName);
+  const level = typeof flags.level === "string" ? flags.level : "info";
+  const message = typeof flags.message === "string" ? flags.message : "";
+  if (!message) fail("Opsi --message wajib diisi.");
+  const info = db
+    .prepare(
+      "INSERT INTO events (project_id, stage, level, message) VALUES (?, ?, ?, ?)",
+    )
+    .run(project.id, stageName, level, message);
+  console.log(
+    JSON.stringify(
+      { event: db.prepare("SELECT * FROM events WHERE id = ?").get(Number(info.lastInsertRowid)) },
+      null,
+      2,
+    ),
+  );
+} else if (command === "create") {
+  const name = typeof flags.name === "string" ? flags.name.trim() : "";
+  if (!name) fail("Opsi --name wajib diisi.");
+  const slug = slugify(typeof flags.slug === "string" ? flags.slug : name);
+  if (!slug) fail("Slug tidak valid.");
+  const description = typeof flags.description === "string" ? flags.description : "";
+  const style = typeof flags.style === "string" ? flags.style : "";
+  let prompts = {};
+  if (flags.prompts !== undefined) {
+    if (typeof flags.prompts !== "string") fail("Opsi --prompts harus berupa string JSON.");
+    try {
+      prompts = JSON.parse(flags.prompts);
+    } catch {
+      fail("Opsi --prompts bukan JSON yang valid.");
+    }
+  }
+  const existing = db.prepare("SELECT id FROM projects WHERE slug = ?").get(slug);
+  if (existing) fail(`Slug "${slug}" sudah dipakai.`);
+  const projectId = db.transaction(() => {
+    const info = db
+      .prepare(
+        `INSERT INTO projects (slug, name, description, style, status, current_stage)
+         VALUES (?, ?, ?, ?, 'draft', 'reference')`,
+      )
+      .run(slug, name, description, style);
+    const id = Number(info.lastInsertRowid);
+    const insertStage = db.prepare(
+      `INSERT INTO stages (project_id, stage, order_index, prompt, status)
+       VALUES (?, ?, ?, ?, 'idle')`,
+    );
+    STAGES.forEach((stage, index) => {
+      const prompt = typeof prompts[stage] === "string" ? prompts[stage] : "";
+      insertStage.run(id, stage, index + 1, prompt);
+    });
+    logEvent(db, id, null, "info", "Projek dibuat.");
+    return id;
+  })();
+  console.log(JSON.stringify(projectDetail(db, slug), null, 2));
+  void projectId;
+} else {
+  fail(`Perintah "${command}" tidak dikenal. Jalankan tanpa argumen untuk bantuan.`);
+}
