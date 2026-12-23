@@ -21,8 +21,8 @@ export default function EventList({ events }: { events: EventRow[] }) {
             className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT_STYLES[event.level] ?? DOT_STYLES.info}`}
           />
           <div className="min-w-0">
-            <p className="text-sm">{event.message}</p>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="break-words text-sm">{event.message}</p>
+            <p className="mt-0.5 break-words text-xs text-muted">
               {event.stage ? `${event.stage} · ` : ""}
               {formatDate(event.created_at)}
             </p>

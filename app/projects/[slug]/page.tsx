@@ -144,7 +144,10 @@ export default async function ProjectPage({ params, searchParams }: PageProps) {
 
           <section className="rounded-2xl border border-line bg-surface p-5">
             <h2 className="text-sm font-semibold">Aktivitas</h2>
-            <div className="mt-4 max-h-[480px] overflow-y-auto pr-1">
+            <div
+              data-events-scroll
+              className="mt-4 max-h-[480px] overflow-x-hidden overflow-y-auto pr-1"
+            >
               <EventList events={events} />
             </div>
           </section>
