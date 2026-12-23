@@ -585,15 +585,32 @@ if (command === "list") {
     if (!animation) fail(`Animasi #${flags.animation} tidak ditemukan.`);
     animationId = parsed;
   }
-  const info = db
+  const existing = db
     .prepare(
-      `INSERT INTO artifacts (project_id, stage, animation_id, kind, label, path, meta)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `SELECT id FROM artifacts
+       WHERE project_id = ? AND stage = ? AND path = ? AND animation_id IS ?`,
     )
-    .run(project.id, stageName, animationId, kind, label, normalized, meta);
+    .get(project.id, stageName, normalized, animationId);
+  let artifactId;
+  if (existing) {
+    db.prepare(
+      `UPDATE artifacts
+       SET kind = ?, label = ?, meta = ?, created_at = datetime('now')
+       WHERE id = ?`,
+    ).run(kind, label, meta, existing.id);
+    artifactId = existing.id;
+  } else {
+    const info = db
+      .prepare(
+        `INSERT INTO artifacts (project_id, stage, animation_id, kind, label, path, meta)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(project.id, stageName, animationId, kind, label, normalized, meta);
+    artifactId = Number(info.lastInsertRowid);
+  }
   const artifact = db
     .prepare("SELECT * FROM artifacts WHERE id = ?")
-    .get(Number(info.lastInsertRowid));
+    .get(artifactId);
   db.prepare(
     "UPDATE stages SET updated_at = datetime('now') WHERE project_id = ? AND stage = ?",
   ).run(project.id, stageName);
@@ -960,6 +977,10 @@ if (command === "list") {
       video_params: videoParams,
       input: normalizeProjectPath(slug, flags.input ?? flags.frames, "input").dbPath,
     });
+    db.prepare(
+      `DELETE FROM artifacts
+       WHERE project_id = ? AND stage = 'render' AND animation_id IS ? AND path = ? AND kind = 'video'`,
+    ).run(project.id, animationId, output.dbPath);
     const info = db
       .prepare(
         `INSERT INTO artifacts (project_id, stage, animation_id, kind, label, path, meta)
