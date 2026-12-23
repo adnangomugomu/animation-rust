@@ -95,7 +95,11 @@ export default function ArtifactGallery({
             >
               <div className="relative">
                 {glb ? (
-                  <ModelViewer url={url} clip={artifactClip(artifact)} />
+                  <ModelViewer
+                    url={url}
+                    clip={artifactClip(artifact)}
+                    rig={artifact.stage === "rigging"}
+                  />
                 ) : video ? (
                   <VideoPlayer src={url} />
                 ) : image ? (
@@ -223,6 +227,7 @@ export default function ArtifactGallery({
                 <ModelViewer
                   url={fileUrl(fullscreen.path)}
                   clip={artifactClip(fullscreen)}
+                  rig={fullscreen.stage === "rigging"}
                   heightClass="h-[calc(100vh-10rem)] max-h-[820px] min-h-[320px]"
                 />
               </div>

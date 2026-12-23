@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { Object3D } from "three";
 import StageIcon from "./StageIcon";
 
 type ViewerApi = {
@@ -13,18 +14,31 @@ export default function ModelViewer({
   url,
   heightClass = "h-[320px]",
   clip = null,
+  rig = false,
 }: {
   url: string;
   heightClass?: string;
   clip?: string | null;
+  rig?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<ViewerApi | null>(null);
   const playingRef = useRef(true);
+  const rigOverlaysRef = useRef<Object3D[]>([]);
+  const showRigRef = useRef(true);
   const [playing, setPlaying] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [animated, setAnimated] = useState(false);
+  const [hasRig, setHasRig] = useState(false);
+  const [showRig, setShowRig] = useState(true);
+
+  useEffect(() => {
+    showRigRef.current = showRig;
+    for (const overlay of rigOverlaysRef.current) {
+      overlay.visible = showRig;
+    }
+  }, [showRig]);
 
   useEffect(() => {
     playingRef.current = playing;
@@ -51,6 +65,8 @@ export default function ModelViewer({
   useEffect(() => {
     let disposed = false;
     let cleanup = () => {};
+    rigOverlaysRef.current = [];
+    setHasRig(false);
 
     async function setup() {
       const container = containerRef.current;
@@ -136,6 +152,65 @@ export default function ModelViewer({
             camera.updateProjectionMatrix();
             controls.target.copy(center);
             controls.update();
+
+            if (rig) {
+              const markerRadius = maxDim * 0.022;
+              const sphereGeo = new THREE.SphereGeometry(markerRadius, 12, 8);
+              const jointMat = new THREE.MeshBasicMaterial({
+                color: 0x22d3ee,
+                depthTest: false,
+                transparent: true,
+                opacity: 0.95,
+              });
+              const controlMat = new THREE.MeshBasicMaterial({
+                color: 0xf59e0b,
+                depthTest: false,
+                transparent: true,
+                opacity: 0.95,
+              });
+              const overlays: Object3D[] = [];
+              model.traverse((object) => {
+                if (object === model) return;
+                if ((object as { isMesh?: boolean }).isMesh) return;
+                let hasMesh = false;
+                object.traverse((child) => {
+                  if ((child as { isMesh?: boolean }).isMesh) hasMesh = true;
+                });
+                if (hasMesh) return;
+                if (!object.name || object.name.endsWith("Rig")) return;
+                const isControl =
+                  object.name.startsWith("ctl_") ||
+                  object.name.startsWith("ik_") ||
+                  object.name === "base";
+                const marker = new THREE.Mesh(
+                  sphereGeo,
+                  isControl ? controlMat : jointMat,
+                );
+                marker.renderOrder = 999;
+                marker.visible = showRigRef.current;
+                object.add(marker);
+                overlays.push(marker);
+                if (isControl) {
+                  const axes = new THREE.AxesHelper(maxDim * 0.07);
+                  axes.renderOrder = 998;
+                  axes.traverse((child) => {
+                    const material = (
+                      child as { material?: { depthTest?: boolean; transparent?: boolean } }
+                    ).material;
+                    if (material) {
+                      material.depthTest = false;
+                      material.transparent = true;
+                    }
+                  });
+                  axes.visible = showRigRef.current;
+                  object.add(axes);
+                  overlays.push(axes);
+                }
+              });
+              rigOverlaysRef.current = overlays;
+              if (overlays.length > 0) setHasRig(true);
+            }
+
             setLoading(false);
             if (!playingRef.current) {
               renderer.render(scene, camera);
@@ -233,44 +308,67 @@ export default function ModelViewer({
 
     return () => {
       disposed = true;
+      rigOverlaysRef.current = [];
       cleanup();
     };
-  }, [url, clip]);
+  }, [url, clip, rig]);
 
   return (
     <div
       className={`relative w-full overflow-hidden bg-elevated ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
-      <button
-        type="button"
-        onClick={() => setPlaying((value) => !value)}
-        aria-label={
-          playing
-            ? animated
-              ? "Jeda animasi 3D"
-              : "Jeda rotasi 3D"
-            : animated
-              ? "Putar animasi 3D"
-              : "Putar rotasi 3D"
-        }
-        title={
-          playing
-            ? animated
-              ? "Jeda gerakan animasi"
-              : "Jeda render agar hemat CPU"
-            : animated
-              ? "Putar gerakan animasi"
-              : "Lanjutkan rotasi dan render 3D"
-        }
-        className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:bg-elevated"
-      >
-        <StageIcon
-          icon={playing ? "lucide:pause" : "lucide:play"}
-          className="h-3.5 w-3.5"
-        />
-        {playing ? "Jeda" : "Putar"}
-      </button>
+      <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPlaying((value) => !value)}
+          aria-label={
+            playing
+              ? animated
+                ? "Jeda animasi 3D"
+                : "Jeda rotasi 3D"
+              : animated
+                ? "Putar animasi 3D"
+                : "Putar rotasi 3D"
+          }
+          title={
+            playing
+              ? animated
+                ? "Jeda gerakan animasi"
+                : "Jeda render agar hemat CPU"
+              : animated
+                ? "Putar gerakan animasi"
+                : "Lanjutkan rotasi dan render 3D"
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:bg-elevated"
+        >
+          <StageIcon
+            icon={playing ? "lucide:pause" : "lucide:play"}
+            className="h-3.5 w-3.5"
+          />
+          {playing ? "Jeda" : "Putar"}
+        </button>
+        {hasRig ? (
+          <button
+            type="button"
+            onClick={() => setShowRig((value) => !value)}
+            aria-label={showRig ? "Sembunyikan rig" : "Tampilkan rig"}
+            title={
+              showRig
+                ? "Sembunyikan penanda joint dan kontrol rig"
+                : "Tampilkan penanda joint dan kontrol rig"
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur transition-colors ${
+              showRig
+                ? "border-brand bg-brand-soft text-brand"
+                : "border-line bg-surface/95 text-ink hover:bg-elevated"
+            }`}
+          >
+            <StageIcon icon="lucide:bone" className="h-3.5 w-3.5" />
+            {showRig ? "Sembunyikan rig" : "Tampilkan rig"}
+          </button>
+        ) : null}
+      </div>
       {loading && !error ? (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
           Memuat model 3D...
