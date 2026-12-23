@@ -177,6 +177,9 @@ Status yang dipakai:
   "Projek Baru".
 - `/projects/new` — form buat projek (nama, slug otomatis, deskripsi, gaya).
   Membuat 6 baris `stages` otomatis dengan urutan tetap.
+- Pemutar video memakai kontrol kustom (play/pause, seek, waktu, mute), bukan
+  kontrol bawaan browser (`controls` tidak dipakai), baik di kartu maupun mode
+  penuh.
 - Galeri hasil tahap punya tombol **Mode penuh** di tiap artefak (gambar, video,
   GLB) untuk tampilan layar penuh dengan tombol **Keluar mode penuh** dan Esc.
   Preview gambar juga bisa diklik langsung untuk zoom; di mode penuh, klik

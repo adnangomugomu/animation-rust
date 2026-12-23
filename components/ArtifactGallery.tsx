@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ArtifactRow } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 import ModelViewer from "./ModelViewer";
+import VideoPlayer from "./VideoPlayer";
 
 function fileUrl(path: string) {
   return `/${path.replace(/^\/+/, "")}`;
@@ -105,12 +106,7 @@ export default function ArtifactGallery({
                 {glb ? (
                   <ModelViewer url={url} />
                 ) : video ? (
-                  <video
-                    src={url}
-                    controls
-                    preload="metadata"
-                    className="h-[320px] w-full bg-elevated object-contain"
-                  />
+                  <VideoPlayer src={url} />
                 ) : image ? (
                   <button
                     type="button"
@@ -224,12 +220,13 @@ export default function ArtifactGallery({
             }}
           >
             {isVideoArtifact(fullscreen) ? (
-              <video
-                src={fileUrl(fullscreen.path)}
-                controls
-                autoPlay
-                className="m-auto max-h-[calc(100vh-9rem)] max-w-full rounded-lg"
-              />
+              <div className="m-auto w-full max-w-5xl">
+                <VideoPlayer
+                  src={fileUrl(fullscreen.path)}
+                  autoPlay
+                  fullscreen
+                />
+              </div>
             ) : isGlbArtifact(fullscreen) ? (
               <div className="m-auto w-full max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface">
                 <ModelViewer
