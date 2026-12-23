@@ -80,6 +80,10 @@ Aturan antar-tahap:
   diarsipkan/ditimpa secara aman.
 - Semua output disimpan di bawah `public/projects/<slug>/` agar bisa langsung
   ditampilkan website. Gunakan path relatif konsisten di DB, bukan path absolut.
+- Serah-terima tekstur: `03-texture/textured.glb` adalah sumber mesh + material
+  PBR (albedo/normal/orm/ao). `rigged.glb`/`animated.glb` yang diekspor BoneDry
+  bisa kehilangan tekstur; render wajib mengecek dan memakai tekstur dari
+  `textured.glb`/map, bukan merender mesh polos.
 
 Contoh struktur output:
 
@@ -340,18 +344,28 @@ rollback`), dan jangan tandai tahap selesai.
   pengguna menambah/mengedit lewat kartu "Skenario animasi"). Setiap skenario
   punya switch sendiri; saat switch hijau, agent membaca `project`/`next`,
   menjalankan `animation-claim <slug> <id>`, memakai `tools.bonedry.eval` untuk
-  membuat clip sesuai `title`, `prompt`, dan `duration_seconds` (24 fps), lalu
-  export ke `05-animation/anim-<id>/animated.glb` + `contact_sheet.png`, catat
-  artefak dengan `--animation <id>`, dan `animation-complete <slug> <id>`.
+  membuat clip sesuai `title`, `prompt`, dan `duration_seconds` (24 fps). Input
+  wajib: `04-rigging/rigged.glb` + mesh/material PBR dari
+  `03-texture/textured.glb` (dan map `albedo.png`, `normal.png`, `orm.png`,
+  `ao.png`). Pastikan `animated.glb` membawa tekstur (textures/images > 0); jika
+  `bonedry` tidak bisa membawa tekstur, catat di notes bahwa render wajib
+  memakai material dari `03-texture/textured.glb`. Export ke
+  `05-animation/anim-<id>/animated.glb` + `contact_sheet.png`, catat artefak
+  dengan `--animation <id>`, dan `animation-complete <slug> <id>`.
 - `render`: prompt tahap `render` berisi setting kamera/lampu/engine/resolusi.
   Render dilakukan **per skenario animasi**: agent membaca `pending_renders`,
-  `render-claim <slug> <id>`, memuat `05-animation/anim-<id>/animated.glb` di
-  `tools.jolteon.eval`, merender frame sesuai durasi animasi
-  (`duration_seconds`), encode Av1an + rav1e ke
+  `render-claim <slug> <id>`. Sumber aset wajib: mesh + material/tekstur PBR
+  dari `03-texture/textured.glb` (map `albedo.png`, `normal.png`, `orm.png`,
+  `ao.png`) dan gerakan/pose dari
+  `05-animation/anim-<id>/animated.glb`. Cek `animated.glb`: jika
+  `textures/images = 0`, **jangan render mesh tanpa tekstur**—pakai mesh +
+  material `textured.glb` lalu terapkan pose/gerakan animasi atau tempelkan
+  material PBR dari `textured.glb`/map. Render frame (`tools.jolteon.eval`)
+  sesuai durasi animasi (`duration_seconds`), encode Av1an + rav1e ke
   `06-render/anim-<id>/final.webm` (pakai `encode ... --animation <id>`),
   catat `preview.png` dengan `--animation <id>`, lalu
-  `render-complete <slug> <id>`. Artefak `animation_id IS NULL` tetap
-  ditampilkan sebagai hasil lama/umum.
+  `render-complete <slug> <id>` (notes menyebutkan mesh/tekstur yang dipakai).
+  Artefak `animation_id IS NULL` tetap ditampilkan sebagai hasil lama/umum.
 
   Contoh encode:
 
