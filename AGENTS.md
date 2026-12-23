@@ -1,4 +1,4 @@
-# AGENTS.md — Animasi Anak
+# AGENTS.md — Animasi Creator
 - Baca docs/PIPELINE.md, cek scripts/pipeline.mjs, lalu kerjakan tahap yang diminta.
 - Stack: Next.js (App Router, TS) + SQLite + Tailwind CSS; UI Bahasa Indonesia, font Poppins (next/font), tema dark & light (toggle, persist, default sistem).
 - Next.js berjalan di port 3000; host dan port dibaca dari `.env` (`HOST`, `PORT`). Jangan hardcode host/port lain di skrip maupun QA.

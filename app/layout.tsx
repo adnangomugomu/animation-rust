@@ -12,7 +12,7 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "Animasi Anak — Pipeline Animasi 3D",
+  title: "Animasi Creator — Pipeline Animasi 3D",
   description:
     "Kelola projek animasi 3D: referensi, modeling, texture, rigging, animasi, dan render.",
 };
@@ -43,7 +43,7 @@ export default function RootLayout({
                   <path d="M12 12v9.2" />
                 </svg>
               </span>
-              <span className="text-base font-semibold">Animasi Anak</span>
+              <span className="text-base font-semibold">Animasi Creator</span>
             </Link>
             <nav className="flex items-center gap-3">
               <Link
