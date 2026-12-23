@@ -51,9 +51,11 @@ export default function ArtifactGallery({
   artifacts: ArtifactRow[];
 }) {
   const [fullscreen, setFullscreen] = useState<ArtifactRow | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     if (!fullscreen) return;
+    setZoomed(false);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function handleKeyDown(event: KeyboardEvent) {
@@ -65,6 +67,16 @@ export default function ArtifactGallery({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [fullscreen]);
+
+  function openFullscreen(artifact: ArtifactRow) {
+    setZoomed(false);
+    setFullscreen(artifact);
+  }
+
+  function closeFullscreen() {
+    setFullscreen(null);
+    setZoomed(false);
+  }
 
   if (artifacts.length === 0) {
     return (
@@ -100,13 +112,22 @@ export default function ArtifactGallery({
                     className="h-[320px] w-full bg-elevated object-contain"
                   />
                 ) : image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={url}
-                    alt={artifact.label}
-                    loading="lazy"
-                    className="h-[320px] w-full bg-elevated object-contain"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => openFullscreen(artifact)}
+                    aria-label={`Zoom ${artifact.label}`}
+                    title="Klik untuk zoom"
+                    style={{ cursor: "zoom-in" }}
+                    className="block w-full bg-elevated"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={artifact.label}
+                      loading="lazy"
+                      className="pointer-events-none h-[320px] w-full object-contain"
+                    />
+                  </button>
                 ) : (
                   <div className="flex h-[160px] items-center justify-center bg-elevated text-sm text-muted">
                     {artifact.kind}
@@ -115,7 +136,7 @@ export default function ArtifactGallery({
                 {canFullscreen ? (
                   <button
                     type="button"
-                    onClick={() => setFullscreen(artifact)}
+                    onClick={() => openFullscreen(artifact)}
                     aria-label={`Mode penuh ${artifact.label}`}
                     className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:bg-elevated"
                   >
@@ -156,7 +177,7 @@ export default function ArtifactGallery({
           aria-modal="true"
           aria-label={`Mode penuh ${fullscreen.label}`}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setFullscreen(null);
+            if (event.target === event.currentTarget) closeFullscreen();
           }}
           className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm"
         >
@@ -166,10 +187,17 @@ export default function ArtifactGallery({
               <p className="truncate text-xs text-white/60">
                 {fullscreen.path}
               </p>
+              {isImageArtifact(fullscreen) ? (
+                <p className="mt-0.5 text-xs text-white/50">
+                  {zoomed
+                    ? "Klik gambar untuk memperkecil"
+                    : "Klik gambar untuk zoom"}
+                </p>
+              ) : null}
             </div>
             <button
               type="button"
-              onClick={() => setFullscreen(null)}
+              onClick={closeFullscreen}
               aria-label="Keluar mode penuh"
               className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-white/20"
             >
@@ -190,9 +218,9 @@ export default function ArtifactGallery({
           </div>
 
           <div
-            className="flex flex-1 items-center justify-center overflow-hidden p-4 md:p-8"
+            className="flex flex-1 overflow-auto p-4 md:p-8"
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setFullscreen(null);
+              if (event.target === event.currentTarget) closeFullscreen();
             }}
           >
             {isVideoArtifact(fullscreen) ? (
@@ -200,22 +228,35 @@ export default function ArtifactGallery({
                 src={fileUrl(fullscreen.path)}
                 controls
                 autoPlay
-                className="max-h-[calc(100vh-9rem)] max-w-full rounded-lg"
+                className="m-auto max-h-[calc(100vh-9rem)] max-w-full rounded-lg"
               />
             ) : isGlbArtifact(fullscreen) ? (
-              <div className="w-full max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface">
+              <div className="m-auto w-full max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface">
                 <ModelViewer
                   url={fileUrl(fullscreen.path)}
                   heightClass="h-[calc(100vh-10rem)] max-h-[820px] min-h-[320px]"
                 />
               </div>
             ) : isImageArtifact(fullscreen) ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={fileUrl(fullscreen.path)}
-                alt={fullscreen.label}
-                className="max-h-[calc(100vh-9rem)] max-w-full object-contain"
-              />
+              <div className="m-auto">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={fileUrl(fullscreen.path)}
+                  alt={fullscreen.label}
+                  onClick={() => setZoomed((value) => !value)}
+                  title={zoomed ? "Klik untuk memperkecil" : "Klik untuk zoom"}
+                  className={
+                    zoomed
+                      ? "max-w-none cursor-zoom-out"
+                      : "max-h-[calc(100vh-9rem)] max-w-full cursor-zoom-in object-contain"
+                  }
+                  style={
+                    zoomed
+                      ? { width: "min(2200px, 180vw)", height: "auto" }
+                      : undefined
+                  }
+                />
+              </div>
             ) : null}
           </div>
         </div>

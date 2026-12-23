@@ -176,6 +176,9 @@ Status yang dipakai:
   Membuat 6 baris `stages` otomatis dengan urutan tetap.
 - Galeri hasil tahap punya tombol **Mode penuh** di tiap artefak (gambar, video,
   GLB) untuk tampilan layar penuh dengan tombol **Keluar mode penuh** dan Esc.
+  Preview gambar juga bisa diklik langsung untuk zoom; di mode penuh, klik
+  gambar sekali lagi untuk zoom in (bisa di-scroll) dan klik lagi untuk
+  memperkecil.
 - `/projects/[slug]` — detail projek (container 80% di desktop):
   - Stepper 6 tahap dengan status badge sebagai tab; hanya satu tahap yang
     tampil dan berganti horizontal sesuai step yang dipilih (`?stage=<slug>`).
