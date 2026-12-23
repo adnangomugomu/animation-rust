@@ -174,8 +174,9 @@ Status yang dipakai:
   "Projek Baru".
 - `/projects/new` — form buat projek (nama, slug otomatis, deskripsi, gaya).
   Membuat 6 baris `stages` otomatis dengan urutan tetap.
-- `/projects/[slug]` — detail projek:
-  - Stepper 6 tahap dengan status badge.
+- `/projects/[slug]` — detail projek (container 80% di desktop):
+  - Stepper 6 tahap dengan status badge sebagai tab; hanya satu tahap yang
+    tampil dan berganti horizontal sesuai step yang dipilih (`?stage=<slug>`).
   - Editor prompt per tahap (textarea + tombol "Tandai siap dieksekusi" /
     "Simpan prompt"). Menyimpan prompt pada tahap yang sudah `done` menandai
     tahap itu dan turunannya `stale`. Setelah klik "Tandai siap dieksekusi",

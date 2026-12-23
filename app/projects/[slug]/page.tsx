@@ -13,10 +13,11 @@ export const dynamic = "force-dynamic";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ stage?: string | string[] }>;
 };
 
-export default async function ProjectPage({ params }: PageProps) {
-  const { slug } = await params;
+export default async function ProjectPage({ params, searchParams }: PageProps) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
   const detail = getProjectDetail(slug);
   if (!detail) notFound();
 
@@ -24,6 +25,23 @@ export default async function ProjectPage({ params }: PageProps) {
   const currentLabel = isStageSlug(project.current_stage)
     ? STAGE_BY_SLUG[project.current_stage].title
     : project.current_stage;
+
+  const rawStage = Array.isArray(query.stage) ? query.stage[0] : query.stage;
+  const fallbackStage = isStageSlug(project.current_stage)
+    ? project.current_stage
+    : (stages[0]?.stage ?? "reference");
+  const selectedSlug =
+    rawStage && isStageSlug(rawStage) ? rawStage : fallbackStage;
+  const selectedStage =
+    stages.find((stage) => stage.stage === selectedSlug) ?? stages[0];
+  const selectedArtifacts = selectedStage
+    ? artifacts.filter((artifact) => artifact.stage === selectedStage.stage)
+    : [];
+  const selectedPrereqMet = selectedStage
+    ? stages
+        .filter((item) => item.order_index < selectedStage.order_index)
+        .every((item) => item.status === "done")
+    : false;
 
   return (
     <div className="space-y-6">
@@ -65,33 +83,29 @@ export default async function ProjectPage({ params }: PageProps) {
       </header>
 
       <div className="z-20 bg-canvas py-2 xl:sticky xl:top-16">
-        <StageStepper stages={stages} />
+        <StageStepper
+          stages={stages}
+          slug={slug}
+          activeStage={selectedStage?.stage ?? fallbackStage}
+        />
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-6">
-          {stages.map((stage) => {
-            const definition = STAGE_BY_SLUG[stage.stage];
-            const stageArtifacts = artifacts.filter(
-              (artifact) => artifact.stage === stage.stage,
-            );
-            const prereqMet = stages
-              .filter((item) => item.order_index < stage.order_index)
-              .every((item) => item.status === "done");
-            return (
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0">
+          {selectedStage ? (
+            <div key={selectedStage.stage} className="stage-panel">
               <StageCard
-                key={stage.id}
                 slug={slug}
-                stage={stage}
-                definition={definition}
-                artifacts={stageArtifacts}
-                prereqMet={prereqMet}
+                stage={selectedStage}
+                definition={STAGE_BY_SLUG[selectedStage.stage]}
+                artifacts={selectedArtifacts}
+                prereqMet={selectedPrereqMet}
               />
-            );
-          })}
+            </div>
+          ) : null}
         </div>
 
-        <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+        <aside className="space-y-6 lg:sticky lg:top-40 lg:self-start">
           <section className="rounded-2xl border border-line bg-surface p-5">
             <h2 className="text-sm font-semibold">Informasi projek</h2>
             <dl className="mt-4 space-y-3 text-sm">

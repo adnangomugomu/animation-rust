@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { StageRow } from "@/lib/queries";
 import { STAGE_BY_SLUG, STATUS_LABEL } from "@/lib/stages";
 
@@ -10,16 +11,34 @@ const CIRCLE_STYLES: Record<string, string> = {
   stale: "bg-warn-soft text-warn border border-transparent",
 };
 
-export default function StageStepper({ stages }: { stages: StageRow[] }) {
+export default function StageStepper({
+  stages,
+  slug,
+  activeStage,
+}: {
+  stages: StageRow[];
+  slug: string;
+  activeStage: string;
+}) {
   return (
-    <nav aria-label="Tahapan pipeline" className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <nav
+      aria-label="Tahapan pipeline"
+      className="grid gap-3 md:grid-cols-3 xl:grid-cols-6"
+    >
       {stages.map((stage) => {
         const definition = STAGE_BY_SLUG[stage.stage];
+        const isActive = stage.stage === activeStage;
         return (
-          <a
+          <Link
             key={stage.stage}
-            href={`#stage-${stage.stage}`}
-            className="rounded-xl border border-line bg-surface p-3 transition-colors hover:border-brand"
+            href={`/projects/${slug}?stage=${stage.stage}`}
+            scroll={false}
+            aria-current={isActive ? "page" : undefined}
+            className={`rounded-xl border p-3 transition-colors ${
+              isActive
+                ? "border-brand bg-surface ring-1 ring-brand/30"
+                : "border-line bg-surface hover:border-brand"
+            }`}
           >
             <div className="flex items-center gap-2">
               <span
@@ -36,7 +55,7 @@ export default function StageStepper({ stages }: { stages: StageRow[] }) {
                 </p>
               </div>
             </div>
-          </a>
+          </Link>
         );
       })}
     </nav>

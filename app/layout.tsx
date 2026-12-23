@@ -24,7 +24,7 @@ export default function RootLayout({
     <html lang="id" className={poppins.variable} suppressHydrationWarning>
       <body className="min-h-screen bg-canvas text-ink">
         <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between px-8">
+          <div className="mx-auto flex h-16 w-[92%] items-center justify-between lg:w-[80%]">
             <Link href="/" className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-ink">
                 <svg
@@ -62,7 +62,7 @@ export default function RootLayout({
             </nav>
           </div>
         </header>
-        <main className="mx-auto max-w-[1320px] px-8 py-10">{children}</main>
+        <main className="mx-auto w-[92%] py-10 lg:w-[80%]">{children}</main>
       </body>
     </html>
   );
