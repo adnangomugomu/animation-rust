@@ -463,6 +463,7 @@ if (command === "list") {
   const encoder = typeof flags.encoder === "string" ? flags.encoder : "rav1e";
   const videoParams =
     typeof flags["video-params"] === "string" ? flags["video-params"] : null;
+  const concat = typeof flags.concat === "string" ? flags.concat : "ffmpeg";
   const workers = flags.workers !== undefined ? String(flags.workers) : null;
   const label = typeof flags.label === "string" ? flags.label : "Video final";
 
@@ -521,6 +522,8 @@ if (command === "list") {
       encoder,
       "-l",
       "/tmp/av1an.log",
+      "-c",
+      concat,
     ];
     if (videoParams) args.push("-v", videoParams);
     if (workers) args.push("-w", workers);

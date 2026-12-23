@@ -298,9 +298,13 @@ rollback`), dan jangan tandai tahap selesai.
   `encode` otomatis mencatat artefak `kind=video` tahap `render` beserta event.
   Encoder lain yang tersedia di image: `svt-av1`, `aom`, `vpx`, `x265`, `x264`;
   default pipeline memakai `rav1e` (Rust) agar ekosistem tetap full Rust.
-  `av1an` (`~/.local/bin/av1an`) adalah wrapper Docker image resmi
-  `masterofzen/av1an:master`; jalankan dari root projek agar path relatif
-  ter-mount. `rav1e` native 0.8.1 ada di `~/.local/bin/rav1e`.
+  Av1an dipasang native dari source (tag `v0.5.2` di
+  `~/Documents/projek/linux/Av1an`, tanpa Docker): binary di
+  `~/.local/libexec/av1an` (wrapper `~/.local/bin/av1an` mengatur
+  `LD_LIBRARY_PATH=~/.local/lib`). Dependensi native: zimg 3.0.5, VapourSynth
+  R73 (library + modul Python), `mkvtoolnix`/`mkvmerge`, `ffmpeg`. `rav1e` native
+  0.8.1 ada di `~/.local/bin/rav1e`. Fitur `--concat` pada perintah `encode`
+  default `ffmpeg` (bisa diganti `mkvmerge` untuk output `.mkv`).
 
 Catatan MCP penting (dari schema aktual):
 
