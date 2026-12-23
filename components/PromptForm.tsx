@@ -9,6 +9,7 @@ import {
 } from "@/lib/actions";
 import type { StageStatus } from "@/lib/stages";
 import OpencodePromptModal from "./OpencodePromptModal";
+import { CheckIcon, CopyIcon } from "./CopyIcons";
 
 type PromptFormProps = {
   slug: string;
@@ -346,8 +347,9 @@ export default function PromptForm({
               type="button"
               onClick={handleCopyPrompt}
               disabled={!prompt.trim()}
-              className="rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
             >
+              {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? "Tersalin" : "Salin prompt OpenCode"}
             </button>
             {hasSavedPrompt ? (
@@ -463,8 +465,9 @@ export default function PromptForm({
               type="button"
               onClick={handleCopyPrompt}
               disabled={!savedPrompt.trim()}
-              className="rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
             >
+              {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? "Tersalin" : "Salin prompt OpenCode"}
             </button>
             {toggling ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CheckIcon, CopyIcon } from "./CopyIcons";
 
 export default function OpencodePromptModal({
   open,
@@ -112,12 +113,13 @@ export default function OpencodePromptModal({
           <button
             type="button"
             onClick={copyPrompt}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-opacity hover:opacity-90 ${
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-opacity hover:opacity-90 ${
               copied
                 ? "bg-success text-white"
                 : "bg-brand text-brand-ink"
             }`}
           >
+            {copied ? <CheckIcon /> : <CopyIcon />}
             {copied ? "Tersalin" : "Salin prompt"}
           </button>
         </div>
