@@ -32,7 +32,7 @@ export default function StageCard({
   return (
     <section
       id={`stage-${stage.stage}`}
-      className="scroll-mt-24 rounded-2xl border border-line bg-surface p-6"
+      className="scroll-mt-44 rounded-2xl border border-line bg-surface p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">

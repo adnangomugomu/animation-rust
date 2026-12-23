@@ -62,11 +62,11 @@ export default async function ProjectPage({ params }: PageProps) {
             {project.style}
           </p>
         ) : null}
-
-        <div className="mt-5 border-t border-line pt-5">
-          <StageStepper stages={stages} />
-        </div>
       </header>
+
+      <div className="rounded-2xl border border-line bg-canvas/90 p-2 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.18)] backdrop-blur-md xl:sticky xl:top-[72px] xl:z-20">
+        <StageStepper stages={stages} />
+      </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
