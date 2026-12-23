@@ -1,6 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import StageIcon from "./StageIcon";
+
+type ViewerApi = {
+  start: () => void;
+  stop: () => void;
+  renderOnce: () => void;
+};
 
 export default function ModelViewer({
   url,
@@ -10,8 +17,33 @@ export default function ModelViewer({
   heightClass?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<ViewerApi | null>(null);
+  const playingRef = useRef(true);
+  const [playing, setPlaying] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    playingRef.current = playing;
+    const api = apiRef.current;
+    if (!api) return;
+    if (playing) {
+      api.start();
+    } else {
+      api.stop();
+    }
+  }, [playing]);
+
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.hidden) setPlaying(false);
+    }
+    if (document.hidden) setPlaying(false);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -86,6 +118,9 @@ export default function ModelViewer({
             controls.target.copy(center);
             controls.update();
             setLoading(false);
+            if (!playingRef.current) {
+              renderer.render(scene, camera);
+            }
           },
           undefined,
           () => {
@@ -95,25 +130,57 @@ export default function ModelViewer({
           },
         );
 
+        let frameId = 0;
+        let running = false;
+        const renderFrame = () => {
+          controls.update();
+          renderer.render(scene, camera);
+        };
+        const loop = () => {
+          if (!running) return;
+          renderFrame();
+          frameId = requestAnimationFrame(loop);
+        };
+        const start = () => {
+          if (running || disposed) return;
+          running = true;
+          loop();
+        };
+        const stop = () => {
+          running = false;
+          if (frameId) {
+            cancelAnimationFrame(frameId);
+            frameId = 0;
+          }
+        };
+        const renderOnce = () => {
+          renderer.render(scene, camera);
+        };
+        const handleControlsChange = () => {
+          if (!running) renderOnce();
+        };
+        controls.addEventListener("change", handleControlsChange);
+        apiRef.current = { start, stop, renderOnce };
+        if (playingRef.current) {
+          start();
+        } else {
+          renderOnce();
+        }
+
         const resizeObserver = new ResizeObserver(() => {
           const w = Math.max(container.clientWidth, 1);
           const h = Math.max(container.clientHeight, 1);
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
+          if (!running) renderOnce();
         });
         resizeObserver.observe(container);
 
-        let frameId = 0;
-        const render = () => {
-          controls.update();
-          renderer.render(scene, camera);
-          frameId = requestAnimationFrame(render);
-        };
-        frameId = requestAnimationFrame(render);
-
         cleanup = () => {
-          cancelAnimationFrame(frameId);
+          stop();
+          apiRef.current = null;
+          controls.removeEventListener("change", handleControlsChange);
           resizeObserver.disconnect();
           controls.dispose();
           scene.traverse((object) => {
@@ -152,6 +219,23 @@ export default function ModelViewer({
       className={`relative w-full overflow-hidden bg-elevated ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
+      <button
+        type="button"
+        onClick={() => setPlaying((value) => !value)}
+        aria-label={playing ? "Jeda animasi 3D" : "Putar animasi 3D"}
+        title={
+          playing
+            ? "Jeda render agar hemat CPU"
+            : "Lanjutkan rotasi dan render 3D"
+        }
+        className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:bg-elevated"
+      >
+        <StageIcon
+          icon={playing ? "lucide:pause" : "lucide:play"}
+          className="h-3.5 w-3.5"
+        />
+        {playing ? "Jeda" : "Putar"}
+      </button>
       {loading && !error ? (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">
           Memuat model 3D...
