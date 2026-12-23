@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Object3D } from "three";
+import type { MeshBasicMaterial, Object3D, Vector3 } from "three";
 import StageIcon from "./StageIcon";
 
 type ViewerApi = {
@@ -154,61 +154,122 @@ export default function ModelViewer({
             controls.update();
 
             if (rig) {
-              const markerRadius = maxDim * 0.022;
-              const sphereGeo = new THREE.SphereGeometry(markerRadius, 12, 8);
-              const jointMat = new THREE.MeshBasicMaterial({
+              const boneMat = new THREE.MeshBasicMaterial({
                 color: 0x22d3ee,
                 depthTest: false,
                 transparent: true,
-                opacity: 0.95,
+                opacity: 0.9,
               });
               const controlMat = new THREE.MeshBasicMaterial({
                 color: 0xf59e0b,
                 depthTest: false,
                 transparent: true,
-                opacity: 0.95,
+                opacity: 0.9,
               });
-              const overlays: Object3D[] = [];
-              model.traverse((object) => {
-                if (object === model) return;
-                if ((object as { isMesh?: boolean }).isMesh) return;
-                let hasMesh = false;
+              const hasMesh = (object: Object3D) => {
+                let found = false;
                 object.traverse((child) => {
-                  if ((child as { isMesh?: boolean }).isMesh) hasMesh = true;
+                  if ((child as { isMesh?: boolean }).isMesh) found = true;
                 });
-                if (hasMesh) return;
-                if (!object.name || object.name.endsWith("Rig")) return;
-                const isControl =
-                  object.name.startsWith("ctl_") ||
-                  object.name.startsWith("ik_") ||
-                  object.name === "base";
-                const marker = new THREE.Mesh(
-                  sphereGeo,
-                  isControl ? controlMat : jointMat,
-                );
-                marker.renderOrder = 999;
-                marker.visible = showRigRef.current;
-                object.add(marker);
-                overlays.push(marker);
-                if (isControl) {
-                  const axes = new THREE.AxesHelper(maxDim * 0.07);
-                  axes.renderOrder = 998;
-                  axes.traverse((child) => {
-                    const material = (
-                      child as { material?: { depthTest?: boolean; transparent?: boolean } }
-                    ).material;
-                    if (material) {
-                      material.depthTest = false;
-                      material.transparent = true;
-                    }
-                  });
-                  axes.visible = showRigRef.current;
-                  object.add(axes);
-                  overlays.push(axes);
+                return found;
+              };
+              const nodesByName = new Map<string, Object3D>();
+              const rigRoots = new Set<string>();
+              model.traverse((object) => {
+                if (!object.name) return;
+                if (object.name.endsWith("Rig")) rigRoots.add(object.name);
+                const existing = nodesByName.get(object.name);
+                if (!existing || !hasMesh(object)) {
+                  nodesByName.set(object.name, object);
                 }
               });
-              rigOverlaysRef.current = overlays;
-              if (overlays.length > 0) setHasRig(true);
+              const endpoint = (object: Object3D) => {
+                if (hasMesh(object)) {
+                  const box = new THREE.Box3().setFromObject(object);
+                  if (!box.isEmpty()) return box.getCenter(new THREE.Vector3());
+                }
+                return object.getWorldPosition(new THREE.Vector3());
+              };
+              const isControlName = (name: string) =>
+                name.startsWith("ctl_") ||
+                name.startsWith("ik_") ||
+                name.startsWith("pole_") ||
+                name.startsWith("toe_ctl") ||
+                name === "base";
+              const createBone = (
+                start: Vector3,
+                end: Vector3,
+                material: MeshBasicMaterial,
+              ) => {
+                const dir = end.clone().sub(start);
+                const length = dir.length();
+                if (length < maxDim * 0.015) return null;
+                const mid = start.clone().addScaledVector(dir, 0.5);
+                const axis = dir.clone().normalize();
+                const ref =
+                  Math.abs(axis.y) > 0.9
+                    ? new THREE.Vector3(1, 0, 0)
+                    : new THREE.Vector3(0, 1, 0);
+                const side = new THREE.Vector3()
+                  .crossVectors(axis, ref)
+                  .normalize();
+                const side2 = new THREE.Vector3()
+                  .crossVectors(axis, side)
+                  .normalize();
+                const radius = Math.min(length * 0.14, maxDim * 0.022);
+                const ring = [
+                  mid.clone().addScaledVector(side, radius),
+                  mid.clone().addScaledVector(side2, radius),
+                  mid.clone().addScaledVector(side, -radius),
+                  mid.clone().addScaledVector(side2, -radius),
+                ];
+                const positions: number[] = [];
+                const pushTri = (a: Vector3, b: Vector3, c: Vector3) => {
+                  positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+                };
+                for (let i = 0; i < 4; i += 1) {
+                  const a = ring[i];
+                  const b = ring[(i + 1) % 4];
+                  pushTri(start, b, a);
+                  pushTri(end, a, b);
+                }
+                const geometry = new THREE.BufferGeometry();
+                geometry.setAttribute(
+                  "position",
+                  new THREE.Float32BufferAttribute(positions, 3),
+                );
+                geometry.computeVertexNormals();
+                const bone = new THREE.Mesh(geometry, material);
+                bone.renderOrder = 999;
+                return bone;
+              };
+              const rigGroup = new THREE.Group();
+              rigGroup.name = "rig-overlay";
+              model.traverse((object) => {
+                if (object === model) return;
+                const parentName = (
+                  object.userData as { bonedry_parent?: unknown }
+                ).bonedry_parent;
+                if (typeof parentName !== "string") return;
+                const parent = nodesByName.get(parentName);
+                if (!parent) return;
+                const isControl = isControlName(object.name);
+                if (isControl && (parentName === "root" || rigRoots.has(parentName))) {
+                  return;
+                }
+                const bone = createBone(
+                  endpoint(parent),
+                  endpoint(object),
+                  isControl ? controlMat : boneMat,
+                );
+                if (bone) rigGroup.add(bone);
+              });
+              if (rigGroup.children.length > 0) {
+                rigGroup.visible = showRigRef.current;
+                scene.add(rigGroup);
+                rigOverlaysRef.current = [rigGroup];
+                setHasRig(true);
+              }
             }
 
             setLoading(false);
