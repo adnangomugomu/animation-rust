@@ -28,6 +28,7 @@ export default function PromptForm({
   const [queuing, setQueuing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [modalPrompt, setModalPrompt] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -82,6 +83,50 @@ export default function PromptForm({
     }
   }
 
+  function buildOpencodePrompt(promptText: string) {
+    return [
+      `Kerjakan projek "${slug}" tahap ${stage} (${stageTitle}) sekarang.`,
+      "",
+      "Langkah:",
+      `1. Baca data projek: npm run pipeline -- project ${slug}`,
+      `2. Lihat tahap siap dieksekusi: npm run pipeline -- next ${slug}`,
+      `3. Klaim tahap: npm run pipeline -- claim ${slug} ${stage}`,
+      `4. Eksekusi memakai MCP ${engine} sesuai prompt tahap di database.`,
+      `5. Simpan hasil ke public/projects/${slug}/..., catat artefak, lalu:`,
+      `   npm run pipeline -- complete ${slug} ${stage} --notes "<ringkasan>"`,
+      "",
+      "Prompt tahap:",
+      promptText,
+    ].join("\n");
+  }
+
+  async function handleCopyPrompt() {
+    const activePrompt = editing ? prompt : savedPrompt;
+    const trimmed = activePrompt.trim();
+    if (!trimmed) return;
+    const text = buildOpencodePrompt(trimmed);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      try {
+        document.execCommand("copy");
+        setCopied(true);
+      } catch {
+        // biarkan pengguna menyalin manual lewat modal
+      }
+      textarea.remove();
+    }
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+
   async function handleQueue() {
     const activePrompt = editing ? prompt : savedPrompt;
     const trimmed = activePrompt.trim();
@@ -98,21 +143,7 @@ export default function PromptForm({
         setActionError(result.error);
         return;
       }
-      const lines = [
-        `Kerjakan projek "${slug}" tahap ${stage} (${stageTitle}) sekarang.`,
-        "",
-        "Langkah:",
-        `1. Baca data projek: npm run pipeline -- project ${slug}`,
-        `2. Lihat tahap siap dieksekusi: npm run pipeline -- next ${slug}`,
-        `3. Klaim tahap: npm run pipeline -- claim ${slug} ${stage}`,
-        `4. Eksekusi memakai MCP ${engine} sesuai prompt tahap di database.`,
-        `5. Simpan hasil ke public/projects/${slug}/..., catat artefak, lalu:`,
-        `   npm run pipeline -- complete ${slug} ${stage} --notes "<ringkasan>"`,
-        "",
-        "Prompt tahap:",
-        result.prompt,
-      ];
-      setModalPrompt(lines.join("\n"));
+      setModalPrompt(buildOpencodePrompt(result.prompt));
     } catch {
       setActionError("Gagal menandai tahap siap dieksekusi.");
     } finally {
@@ -181,6 +212,14 @@ export default function PromptForm({
               className="rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-brand-ink transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {queuing ? "Menyimpan..." : "Tandai siap dieksekusi"}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyPrompt}
+              disabled={!prompt.trim()}
+              className="rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
+            >
+              {copied ? "Tersalin" : "Salin prompt OpenCode"}
             </button>
             {hasSavedPrompt ? (
               <button
@@ -270,6 +309,14 @@ export default function PromptForm({
               className="rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-brand-ink transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {queuing ? "Menyimpan..." : "Tandai siap dieksekusi"}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyPrompt}
+              disabled={!savedPrompt.trim()}
+              className="rounded-lg border border-line bg-surface px-3.5 py-2 text-sm font-medium transition-colors hover:bg-elevated disabled:opacity-50"
+            >
+              {copied ? "Tersalin" : "Salin prompt OpenCode"}
             </button>
           </div>
         </div>
